@@ -127,7 +127,43 @@ fork; measured on this machine the frontmost bundle id during a test run is
 groups. A new `.swift` file that is not registered in `project.pbxproj` compiles into
 nothing and fails silently, which for a test file looks like the tests simply not running.
 
+## Deviations from the plan, and why
+
+- **SQLCipher directly, not GRDB.** GRDB with SQLCipher over SPM requires editing GRDB's own
+  `Package.swift` to uncomment its SQLCipher target — that is, maintaining a fork of GRDB.
+  Every reason the plan gave for choosing GRDB (encryption, FTS5, aggregates, vector maths)
+  is a SQLite capability rather than a GRDB one, so `DejaVuCore/Sources/DejaVuCore/SQLite`
+  is a focused layer over SQLCipher's official xcframework instead: connection, statement,
+  serial queue, migrator. It also gives direct control over the pragmas phases 1 and 7
+  depend on — `key`, `secure_delete`, `wal_checkpoint(TRUNCATE)`, `incremental_vacuum`, and
+  `ATTACH ... KEY` for the blob database.
+- **LZFSE, not zstd.** Apple's Compression framework has no zstd, and vendoring a codec that
+  must stay correct forever to gain a few percent over a hardware-tuned one is a poor trade.
+  LZFSE is competitive on the markup blobs that actually matter and decodes faster.
+- **`clip_projection` is a view, not a materialised table.** It is a three-way join on
+  indexed integer primary keys, which SQLite serves in milliseconds at the scale in
+  question, and a view cannot drift out of sync with its sources. Materialise it if
+  profiling ever demands it.
+
 ## Not yet done
 
-- App icon and status-bar image are still upstream's artwork. They must be replaced
+- **The text embedding model is a placeholder.** `HashingEmbedder` is real, deterministic and
+  fully tested, and it exercises every stage of the pipeline — but it captures lexical
+  overlap, not meaning. "cat" and "feline" are as far apart as "cat" and "hydraulics".
+  Replacing it means conforming to `TextEmbedder` and bumping `modelVersion`; nothing else
+  changes, and `invalidateEmbeddings(notMatching:)` will re-queue the archive automatically.
+  The plan's own blocker stands and is not a coding problem: EmbeddingGemma-300M ships under
+  Google's terms rather than Apache or MIT, so those terms need reading before weights are
+  bundled. Qwen3-Embedding-0.6B (Apache 2.0) is the fallback.
+- **No visual image encoder.** `VectorKind.visual` exists throughout the schema and the graph
+  merges vector kinds as separate weighted edge sources, but nothing produces visual vectors
+  yet. Images currently reach the map through their OCR text alone, which covers screenshots
+  well and mockups, photos and diagrams not at all.
+- **No Matryoshka vector tiering by age.** It depends on a Matryoshka-trained model.
+- **`SessionGraph` is not exposed in the UI.** The temporal-session edges the plan wanted for
+  validating the metaphor before embeddings exist are implemented and tested in the core,
+  but the graph window does not yet offer them as a display mode.
+- **New strings are English only.** `ArchiveSettings.strings` and the graph strings exist in
+  `en.lproj` alone; macOS falls back to English for every other locale.
+- **App icon and status-bar image are still upstream's artwork.** They must be replaced
   before any public release.
