@@ -214,12 +214,22 @@ public final class ArchiveStore: @unchecked Sendable {
     try queue.write { try $0.run("UPDATE clips SET title = ? WHERE id = ?;", [title, clipID]) }
   }
 
-  /// Stores recognised text and folds it into the search index.
+  /// Stores recognised text, folds it into the search index, and re-queues the clip for
+  /// embedding.
+  ///
+  /// The re-queue matters: an image clip is written before Vision finishes, so at insert
+  /// time it has no text at all and the pipeline would classify it as empty and skip it
+  /// permanently. Recognised text is an image's primary representation for the map, so its
+  /// arrival has to reopen that decision.
   public func setOCRText(_ text: String, clipID: Int64) throws {
     try queue.write { db in
       try db.run(
         "INSERT OR REPLACE INTO clip_ocr (clip_id, text, char_count) VALUES (?, ?, ?);",
         [clipID, text, text.count]
+      )
+      try db.run(
+        "UPDATE clips SET embed_state = ? WHERE id = ? AND embed_state != ?;",
+        [EmbedState.pending.rawValue, clipID, EmbedState.embedded.rawValue]
       )
       let body = try db.scalar("SELECT body FROM clip_fts WHERE rowid = ?;", [clipID]).stringValue
       try db.run("DELETE FROM clip_fts WHERE rowid = ?;", [clipID])

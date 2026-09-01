@@ -262,6 +262,31 @@ struct EmbeddingPipelineTests {
     #expect(try store.pendingEmbeddingCount() == 0)
   }
 
+  @Test("recognised text arriving after capture puts an image clip back in the queue")
+  func lateOCRReopensEmbedding() async throws {
+    let dir = TempDirectory()
+    let store = try ArchiveStore(directory: dir.url, keyStore: InMemoryKeyStore())
+    // An image clip is written before Vision finishes, so it starts with no text at all.
+    let screenshot = try store.insert(NewClip(
+      contents: [ClipContent(pasteboardType: PasteboardType.png, value: Data(repeating: 0x89, count: 64))]
+    ))
+    let pipeline = EmbeddingPipeline(store: store, embedder: HashingEmbedder())
+    _ = try await pipeline.drain()
+    // Nothing to embed yet.
+    #expect(try store.clip(id: screenshot)?.embedState == .skippedStructured)
+    #expect(try store.vector(for: screenshot) == nil)
+
+    // Vision comes back.
+    try store.setOCRText("fatal error: the tls certificate has expired", clipID: screenshot)
+    #expect(try store.clip(id: screenshot)?.embedState == .pending)
+
+    let result = try await pipeline.drain()
+    #expect(result.embedded == 1)
+    #expect(try store.vector(for: screenshot) != nil)
+    // And the screenshot is now findable by the words in it.
+    #expect(try store.search("certificate").map(\.clipID) == [screenshot])
+  }
+
   @Test("changing the model invalidates every vector it produced")
   func modelChangeInvalidates() async throws {
     let dir = TempDirectory()

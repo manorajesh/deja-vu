@@ -337,6 +337,18 @@ class HistoryItem: Identifiable, Equatable, Hashable {
       return observation.topCandidates(1).first?.string
     }
 
-    self.title = recognizedStrings.joined(separator: "\n")
+    let recognized = recognizedStrings.joined(separator: "\n")
+    self.title = recognized
+
+    // Recognition finishes well after the clip is written, so the text has to be persisted
+    // separately rather than riding along with the insert.
+    //
+    // This is what keeps a screenshot findable. The image itself will be downsampled by the
+    // tiering job and eventually reduced to a 512px thumbnail; its recognised text is kept
+    // forever at full fidelity, so a two-year-old thumbnail of an error message is still
+    // searchable — and still lands next to the text of that error on the map.
+    guard !recognized.isEmpty, let archiveID else { return }
+    try? Storage.shared.archive.setTitle(recognized, clipID: archiveID)
+    try? Storage.shared.archive.setOCRText(recognized, clipID: archiveID)
   }
 }
