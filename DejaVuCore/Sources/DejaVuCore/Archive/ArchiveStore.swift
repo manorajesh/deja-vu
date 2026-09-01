@@ -129,7 +129,7 @@ public final class ArchiveStore: @unchecked Sendable {
     }
   }
 
-  private func writeContent(
+  internal func writeContent(
     _ content: ClipContent,
     clipID: Int64,
     contentKey: Data,
