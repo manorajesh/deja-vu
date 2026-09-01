@@ -1,0 +1,39 @@
+"Title" = "Archive";
+
+"ArchiveStatsTitle" = "Archive";
+"ArchiveStatsFormat" = "%1$d clips kept, %2$d of them in the popup. Using %3$@ on disk.";
+"EmbeddingStatsFormat" = "%1$d clips positioned on the map, %2$d still to process.";
+"LegacyKeychainWarning" = "Using the legacy Keychain. The archive key is not bound to this app's code signature — sign the app with a provisioned identity for that.";
+"Refresh" = "Refresh";
+
+"ImportTitle" = "Import from Maccy";
+"ImportExplanation" = "déjà-vu is sandboxed and cannot read Maccy's container directly. Quit Maccy first so it writes out its pending clips, then copy Storage.sqlite, Storage.sqlite-wal and Storage.sqlite-shm from Maccy's Application Support folder into an ordinary folder, and choose that folder here. All three files matter — your most recent clips live in the -wal file.";
+"ImportPanelMessage" = "Choose the folder containing Maccy's Storage.sqlite";
+"ChooseFolder" = "Choose Folder…";
+"ImportPreviewFormat" = "Found %1$d clips, %2$d stored representations, %3$d pinned.";
+"ImportWALNote" = "A write-ahead log is present, so this copy includes clips Maccy had not yet written to the main file.";
+"ImportCount" = "Import %d Clips";
+"ImportRunning" = "Importing…";
+"ImportDoneFormat" = "Imported %1$d clips. Skipped %2$d already present, %3$d could not be read.";
+
+"TieringTitle" = "Image Tiering";
+"TieringToggle" = "Shrink old images in the background";
+"TieringExplanation" = "Images older than 30 days are re-encoded at up to 2048px, and those older than a year become 512px thumbnails. Screenshots containing a lot of text are only downscaled, never re-compressed, so the text stays readable. Pinned clips are never touched. Recognised text is kept forever regardless, so an old thumbnail is still searchable. This cannot be undone, and only runs on mains power.";
+"PreviewTiering" = "Preview";
+"TieringPreviewFormat" = "%1$d clips eligible, currently %2$@. %3$d of them would be downscaled losslessly because they contain text.";
+
+"ExportTitle" = "Export";
+"ExportWarning" = "An export is unencrypted. It contains the full plaintext of everything in scope and can be read back in through the import above, so it doubles as a backup.";
+"ExportPanelMessage" = "Choose where to write the unencrypted export";
+"ExportHere" = "Export Here";
+"ExportBundle" = "Export Bundle…";
+"ExportDatabase" = "Export SQLite…";
+"ExportRunning" = "Exporting…";
+"ExportDoneFormat" = "Wrote %1$d clips and %2$d files to %3$@.";
+"ExportDatabaseDoneFormat" = "Wrote %@.";
+"ExportConfirmTitle" = "Write an unencrypted copy of your clipboard history?";
+"ExportConfirmBody" = "This writes the plaintext of %d clips — including passwords, tokens and anything else you have ever copied — to a folder you choose. It is not encrypted and is not protected by the app's Keychain key.";
+"ExportConfirmProceed" = "Export";
+"Cancel" = "Cancel";
+
+"DeleteTitle" = "What Deleting Guarantees";

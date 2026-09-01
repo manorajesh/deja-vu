@@ -60,7 +60,9 @@ Forked at upstream `39e0ba5` (Maccy 2.7.1).
 | `Maccy/Models/HistoryItem.swift` | No longer a SwiftData `@Model`: a plain `@Observable` class with hand-written identity equality, an `archiveID`, a `contentHash`, and lazily-loaded `contents`. | The `@Model` macro supplied observation, identity and faulting; all three had to be replaced by hand. Contents load on demand so opening the popup does not decrypt every image in the window. |
 | `Maccy/Models/HistoryItemContent.swift` | No longer a `@Model`; identity `Hashable`. | Same. |
 | `Maccy/Clipboard.swift` | Removed the macOS 14 early `insertIntoStorage` call. | **The one capture-layer edit.** It was a SwiftData workaround that ran *before* the item's title and source application were set, relying on the context to track later mutations. The archive has no such tracking, so it would have persisted a blank row. Persistence now happens once, in `History.add`, after the item is complete. Everything else in the capture layer is untouched. |
-| `Maccy/Views/ContentView.swift`, `Maccy/Observables/AppState.swift` | Dropped `.modelContainer(...)`. | No SwiftData container to inject. |
+| `Maccy/Views/ContentView.swift`, `Maccy/Observables/AppState.swift` | Dropped `.modelContainer(...)`; AppState gained `openGraph()` and the Archive settings pane. | No SwiftData container to inject. |
+| `Maccy/AppDelegate.swift` | Opens `Storage.shared` explicitly at launch, and starts `MaintenanceCoordinator`. | Opening the archive touches the Keychain, which can block indefinitely on an authorization prompt or a locked keychain. Left lazy, that happened inside a SwiftUI body evaluation and hung the app with no output — observed, not theorised. At launch it is merely a slow start. |
+| `Maccy/Observables/Footer.swift` | Added the Graph entry. | |
 | `Maccy/Settings/PinsSettingsPane.swift` | `@Query` replaced with a filter over the live history; selection keyed by the item's own id. | Pinned clips are always resident, so there is nothing to fetch. |
 | `Maccy/Observables/SlideoutController.swift` | Logger label. | |
 | `Maccy/Storage.swift` | Support-directory path `Maccy/` → `DejaVu/`. Replaced entirely in phase 1. | |
@@ -78,6 +80,37 @@ untouched everywhere — they are accurate citations and touching them only crea
   for intent, then port the intent by hand.
 - Upstream changes to `Clipboard.swift` should apply cleanly: the capture layer is
   deliberately unmodified.
+
+## Local builds and the Keychain
+
+The archive key lives in the Keychain. With a provisioned signing identity the app uses the
+data-protection keychain, which binds the item to the code signature. A locally-built copy
+has no such identity, every data-protection call returns `errSecMissingEntitlement`, and the
+app falls back to the legacy file keychain — which is weaker, and which the Archive settings
+pane says so out loud.
+
+The consequence to know about while developing: **an ad-hoc signature changes on every
+rebuild**, so the legacy keychain stops recognising the app as the one that stored the key
+and puts up an authorization dialog. Click "Always Allow", or reset:
+
+```sh
+security delete-generic-password -s com.mano.dejavu.archive -a archive-main
+security delete-generic-password -s com.mano.dejavu.archive -a archive-blobs
+rm -f ~/Library/Containers/com.mano.dejavu/Data/Library/Application\ Support/DejaVu/*.sqlite*
+```
+
+Creating a key never prompts, so a fresh archive always starts cleanly.
+
+Two bugs in this area are worth remembering, because both were found by running the app
+rather than by testing it:
+
+1. The Keychain read originally consulted only the data-protection keychain. Querying it
+   without the entitlement returns `errSecItemNotFound` — not a permission error — so the
+   app concluded no key existed, minted a new one, and left the previous archive
+   permanently undecryptable. On every launch. `ArchiveStore` now refuses to open an
+   existing database alongside a freshly-minted key.
+2. The archive was opened lazily from `ContentView.body`, so the Keychain prompt blocked
+   the main thread mid-render and the app hung silently.
 
 ## Known-failing upstream tests
 

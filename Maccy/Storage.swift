@@ -1,3 +1,4 @@
+import AppKit
 import Defaults
 import DejaVuCore
 import Foundation
@@ -54,9 +55,33 @@ final class Storage: @unchecked Sendable {
     do {
       archive = try ArchiveStore(directory: directory, keyStore: keyStore)
     } catch {
-      fatalError("Cannot open the archive: \(error).")
+      // A crash here reads as a bug in the app; it is almost always the Keychain refusing.
+      // Say what happened and what to do about it, then stop — carrying on without the
+      // archive would mean silently not recording anything.
+      Storage.reportFatalOpenFailure(error)
     }
     loadPins()
+  }
+
+  /// Shows the failure and terminates. Never returns.
+  private static func reportFatalOpenFailure(_ error: Error) -> Never {
+    let message = """
+      \(error)
+
+      If this app was built locally, its ad-hoc code signature changes on every rebuild, so \
+      the Keychain no longer recognises it as the app that stored the key. Either click \
+      "Always Allow" on the Keychain prompt, or delete the "com.mano.dejavu.archive" items \
+      from Keychain Access and move the archive aside to start fresh.
+      """
+    if Thread.isMainThread, NSApp != nil {
+      let alert = NSAlert()
+      alert.alertStyle = .critical
+      alert.messageText = "déjà-vu cannot open its archive"
+      alert.informativeText = message
+      alert.runModal()
+    }
+    FileHandle.standardError.write(Data(("déjà-vu cannot open its archive: " + message + "\n").utf8))
+    exit(1)
   }
 
   // MARK: - Pins

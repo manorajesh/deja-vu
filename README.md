@@ -45,6 +45,13 @@ xcodebuild -project Maccy.xcodeproj -scheme DejaVu -configuration Debug build
 The Xcode project and source directory are still named `Maccy` on purpose — see
 [FORK.md](./FORK.md#policy).
 
+## Building locally
+
+The archive key lives in the Keychain. A locally built copy is ad-hoc signed, and an ad-hoc
+signature changes on every rebuild, so macOS will ask for Keychain permission each time you
+rebuild. Click "Always Allow", or reset the key and start a fresh archive — see
+[FORK.md](./FORK.md#local-builds-and-the-keychain).
+
 ## Importing from Maccy
 
 déjà-vu is sandboxed and cannot read Maccy's container directly. Quit Maccy first so it

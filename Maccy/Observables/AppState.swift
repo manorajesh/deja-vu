@@ -124,7 +124,9 @@ class AppState: Sendable {
       let pinsTitle = NSLocalizedString("Title", tableName: "PinsSettings", comment: "")
       let ignoreTitle = NSLocalizedString("Title", tableName: "IgnoreSettings", comment: "")
       let advancedTitle = NSLocalizedString("Title", tableName: "AdvancedSettings", comment: "")
-      let toolbarTitles = [generalTitle, storageTitle, appearanceTitle, pinsTitle, ignoreTitle, advancedTitle]
+      let archiveTitle = NSLocalizedString("Title", tableName: "ArchiveSettings", comment: "")
+      let toolbarTitles = [generalTitle, storageTitle, archiveTitle, appearanceTitle, pinsTitle,
+                           ignoreTitle, advancedTitle]
       let titleAttributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: NSFont.systemFontSize)]
       let titleWidth = toolbarTitles.reduce(CGFloat.zero) {
         $0 + ($1 as NSString).size(withAttributes: titleAttributes).width
@@ -149,6 +151,14 @@ class AppState: Sendable {
             toolbarIcon: NSImage.externaldrive!
           ) {
             StorageSettingsPane()
+              .frame(minWidth: minimumWidth)
+          },
+          Settings.Pane(
+            identifier: Settings.PaneIdentifier.archive,
+            title: archiveTitle,
+            toolbarIcon: NSImage.archivebox!
+          ) {
+            ArchiveSettingsPane()
               .frame(minWidth: minimumWidth)
           },
           Settings.Pane(

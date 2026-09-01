@@ -159,6 +159,9 @@
 		DE2A00000000000000000004 /* GraphView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000003 /* GraphView.swift */; };
 		DE2A00000000000000000006 /* GraphWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000005 /* GraphWindowController.swift */; };
 		DE2A00000000000000000009 /* MaintenanceCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000008 /* MaintenanceCoordinator.swift */; };
+		DE2A00000000000000000066 /* ArchiveSettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000065 /* ArchiveSettingsPane.swift */; };
+		DE2A00000000000000000068 /* ArchiveSettingsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000067 /* ArchiveSettingsModel.swift */; };
+		DE2A000000000000000000CB /* ArchiveSettings.strings in Resources */ = {isa = PBXBuildFile; fileRef = DE2A000000000000000000CA /* ArchiveSettings.strings */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -597,6 +600,9 @@
 		DE2A00000000000000000003 /* GraphView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphView.swift; sourceTree = "<group>"; };
 		DE2A00000000000000000005 /* GraphWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphWindowController.swift; sourceTree = "<group>"; };
 		DE2A00000000000000000008 /* MaintenanceCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaintenanceCoordinator.swift; sourceTree = "<group>"; };
+		DE2A00000000000000000065 /* ArchiveSettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveSettingsPane.swift; sourceTree = "<group>"; };
+		DE2A00000000000000000067 /* ArchiveSettingsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveSettingsModel.swift; sourceTree = "<group>"; };
+		DE2A000000000000000000C9 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/ArchiveSettings.strings; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -705,7 +711,10 @@
 				DA9C3C632C20E1E80056795D /* IgnoreSettingsPane */,
 				DA9C3C442C207AF80056795D /* IgnoreSettingsPane.swift */,
 				DA9C3C482C20D4B40056795D /* IgnoreSettings.strings */,
+				DE2A00000000000000000065 /* ArchiveSettingsPane.swift */,
+				DE2A00000000000000000067 /* ArchiveSettingsModel.swift */,
 				DA44C5E32C1C858400819834 /* StorageSettingsPane.swift */,
+				DE2A000000000000000000CA /* ArchiveSettings.strings */,
 				DA689FAE2C1CD3B00009B887 /* StorageSettings.strings */,
 				DAA365CD2C4BF9DD00A394F8 /* PinsSettingsPane.swift */,
 				DAA365CF2C4C147400A394F8 /* PinsSettings.strings */,
@@ -1111,6 +1120,7 @@
 				DA009931256411F90030E697 /* appcast.xml in Resources */,
 				DAA5ACB52C1B803000B58513 /* GeneralSettings.strings in Resources */,
 				DA740D7A2C21E6B0007B1A36 /* AdvancedSettings.strings in Resources */,
+				DE2A000000000000000000CB /* ArchiveSettings.strings in Resources */,
 				DA689FB02C1CD3B00009B887 /* StorageSettings.strings in Resources */,
 				DA5E62802C39E53F00F4C710 /* PreviewItemView.strings in Resources */,
 				DA009932256411F90030E697 /* README.md in Resources */,
@@ -1167,6 +1177,8 @@
 				DE2A00000000000000000004 /* GraphView.swift in Sources */,
 				DE2A00000000000000000006 /* GraphWindowController.swift in Sources */,
 				DE2A00000000000000000009 /* MaintenanceCoordinator.swift in Sources */,
+				DE2A00000000000000000066 /* ArchiveSettingsPane.swift in Sources */,
+				DE2A00000000000000000068 /* ArchiveSettingsModel.swift in Sources */,
 				DA243D142C2F66DD0012A27F /* Storage.swift in Sources */,
 				2F0EC7812E773F1D003E2EA9 /* PasteStack.swift in Sources */,
 				DA5078992CF2676B00215488 /* MouseMovedViewModifer.swift in Sources */,
@@ -1602,6 +1614,14 @@
 				82BF523B9E3C48AE8C38EB5B /* km */,
 			);
 			name = GeneralSettings.strings;
+			sourceTree = "<group>";
+		};
+		DE2A000000000000000000CA /* ArchiveSettings.strings */ = {
+			isa = PBXVariantGroup;
+			children = (
+				DE2A000000000000000000C9 /* en */,
+			);
+			name = ArchiveSettings.strings;
 			sourceTree = "<group>";
 		};
 /* End PBXVariantGroup section */

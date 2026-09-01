@@ -47,6 +47,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
     #endif
 
+    // Open the archive here, explicitly, rather than letting the first SwiftUI body
+    // evaluation trigger it. Opening touches the Keychain, which can block indefinitely on
+    // an authorization prompt or a locked keychain; that is tolerable at launch and is not
+    // tolerable in the middle of rendering the popup.
+    _ = Storage.shared
+
     // Bridge FloatingPanel via AppDelegate.
     AppState.shared.appDelegate = self
 
