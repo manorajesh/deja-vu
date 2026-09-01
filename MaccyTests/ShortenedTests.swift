@@ -1,5 +1,5 @@
 import XCTest
-@testable import Maccy
+@testable import DejaVu
 
 final class ShortenedTests: XCTestCase {
   func testShortenedReturnsAtMostMaxLength() {

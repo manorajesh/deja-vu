@@ -1,24 +1,20 @@
 import Cocoa
 
 class About {
-  private let familyCredits = NSAttributedString(
-    string: "Special thank you to Tonia, Anna & Guy! ❤️",
-    attributes: [NSAttributedString.Key.foregroundColor: NSColor.labelColor]
-  )
-
-  private var kossCredits: NSMutableAttributedString {
-    let string = NSMutableAttributedString(string: "Kudos to Sasha Koss for help! 🏂",
-                                           attributes: [NSAttributedString.Key.foregroundColor: NSColor.labelColor])
-    string.addAttribute(.link, value: "https://koss.nocorp.me", range: NSRange(location: 9, length: 10))
+  private let forkCredits: NSAttributedString = {
+    let string = NSMutableAttributedString(
+      string: "déjà-vu is a fork of Maccy by Alexey Rodionov, used under the MIT licence.",
+      attributes: [NSAttributedString.Key.foregroundColor: NSColor.secondaryLabelColor]
+    )
     return string
-  }
+  }()
 
   private var links: NSMutableAttributedString {
-    let string = NSMutableAttributedString(string: "Website│GitHub│Support",
+    // Ranges are UTF-16 offsets into the literal below; keep them in sync if it changes.
+    let string = NSMutableAttributedString(string: "GitHub│Forked from Maccy",
                                            attributes: [NSAttributedString.Key.foregroundColor: NSColor.labelColor])
-    string.addAttribute(.link, value: "https://maccy.app", range: NSRange(location: 0, length: 7))
-    string.addAttribute(.link, value: "https://github.com/p0deje/Maccy", range: NSRange(location: 8, length: 6))
-    string.addAttribute(.link, value: "mailto:support@maccy.app", range: NSRange(location: 15, length: 7))
+    string.addAttribute(.link, value: "https://github.com/manorajesh/deja-vu", range: NSRange(location: 0, length: 6))
+    string.addAttribute(.link, value: "https://github.com/p0deje/Maccy", range: NSRange(location: 7, length: 17))
     return string
   }
 
@@ -27,9 +23,7 @@ class About {
                                             attributes: [NSAttributedString.Key.foregroundColor: NSColor.labelColor])
     credits.append(links)
     credits.append(NSAttributedString(string: "\n\n"))
-    credits.append(kossCredits)
-    credits.append(NSAttributedString(string: "\n"))
-    credits.append(familyCredits)
+    credits.append(forkCredits)
     credits.setAlignment(.center, range: NSRange(location: 0, length: credits.length))
     return credits
   }

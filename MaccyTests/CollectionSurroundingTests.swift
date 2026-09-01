@@ -1,5 +1,5 @@
 import XCTest
-@testable import Maccy
+@testable import DejaVu
 
 class CollectionSurroundingTests: XCTestCase {
   let items = ["pin1", "pin2", "recent1", "recent2", "recent3"]

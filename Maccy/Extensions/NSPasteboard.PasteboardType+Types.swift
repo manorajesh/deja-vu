@@ -15,8 +15,10 @@ extension NSPasteboard.PasteboardType: Defaults.Serializable {
   // https://github.com/p0deje/Maccy/issues/429#issuecomment-1182575226
   static let modified = NSPasteboard.PasteboardType(rawValue: "x.nspasteboard.ModifiedType")
 
-  // Marks that copy was made from Maccy.
-  static let fromMaccy = NSPasteboard.PasteboardType(rawValue: "org.p0deje.Maccy")
+  // Marks that copy was made from this app. Symbol name kept as upstream to
+  // minimise cherry-pick conflicts; the raw value must be our own bundle ID so
+  // that déjà-vu and a side-by-side Maccy do not swallow each other's copies.
+  static let fromMaccy = NSPasteboard.PasteboardType(rawValue: "com.mano.dejavu")
 
   // Types that indicate Microsoft Word bookmarks (links).
   static let microsoftObjectLink = NSPasteboard.PasteboardType(rawValue: "com.microsoft.ObjectLink")

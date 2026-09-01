@@ -1,171 +1,91 @@
-> [!WARNING]
-> **Beware of fake websites impersonating Maccy.** Malicious sites (such as `maccyapp.net` and `maccyapp.com`) distribute malware disguised as Maccy. [**maccy.app**](https://maccy.app) is the **only** official website.
+# déjà-vu
 
-<img width="128px" src="https://maccy.app/img/maccy/Logo.png" alt="Logo" />
+A clipboard manager for macOS with a permanent, encrypted archive and a graph view
+where spatial position encodes content similarity.
 
-# [Maccy](https://maccy.app)
+déjà-vu is a fork of [Maccy](https://github.com/p0deje/Maccy) by Alexey Rodionov.
+Maccy's behaviour is preserved as-is — the popup, the capture layer, the keyboard-first
+search. Everything déjà-vu adds is *additive*: a second storage tier, an embedding
+pipeline, and a second window. It installs alongside Maccy with its own bundle ID and
+its own container, so you can run both.
 
-[![Downloads](https://img.shields.io/github/downloads/p0deje/Maccy/total.svg)](https://github.com/p0deje/Maccy/releases/latest)
-[![Build Status](https://img.shields.io/bitrise/716921b669780314/master?token=3pMiCb5dpFzlO-7jTYtO3Q)](https://app.bitrise.io/app/716921b669780314)
+Requires macOS Sonoma 14 or higher.
 
-Maccy is a lightweight clipboard manager for macOS. It keeps the history of what you copy
-and lets you quickly navigate, search, and use previous clipboard contents.
+## What it adds
 
-Maccy works on macOS Sonoma 14 or higher.
+- **A permanent archive.** Maccy trims history to a fixed size. déjà-vu keeps a hot ring
+  buffer for the popup — unchanged behaviour — and moves everything else into an archive
+  that grows unbounded, normalised and tiered on the way in.
+- **Encryption at rest.** SQLCipher, with the key in the Keychain bound to the app's code
+  signature. See [Threat model](#threat-model) for what that does and does not buy you.
+- **A graph view.** A second window where every clip is a node and position comes from an
+  embedding of its content. A screenshot of an error sits next to the text of that error.
+  Search *highlights* rather than filters, so the spatial context survives the query.
+- **Secure delete that means something.** Every clip's content is encrypted under its own
+  key. Deleting a clip destroys that key, which makes the ciphertext unrecoverable
+  wherever it still exists — freed pages, the WAL, the blob store, old backups.
+- **Plaintext export**, round-trippable through the import wizard, so your history is
+  never trapped in this app.
 
-<!-- vim-markdown-toc GFM -->
+## Status
 
-* [Features](#features)
-* [Install](#install)
-* [Usage](#usage)
-* [Advanced](#advanced)
-  * [Ignore Copied Items](#ignore-copied-items)
-  * [Ignore Custom Copy Types](#ignore-custom-copy-types)
-  * [Speed up Clipboard Check Interval](#speed-up-clipboard-check-interval)
-* [FAQ](#faq)
-  * [Why doesn't it paste when I select an item in history?](#why-doesnt-it-paste-when-i-select-an-item-in-history)
-  * [When assigning a hotkey to open Maccy, it says that this hotkey is already used in some system setting.](#when-assigning-a-hotkey-to-open-maccy-it-says-that-this-hotkey-is-already-used-in-some-system-setting)
-  * [How to restore hidden footer?](#how-to-restore-hidden-footer)
-  * [How to ignore copies from Universal Clipboard?](#how-to-ignore-copies-from-universal-clipboard)
-  * [My keyboard shortcut stopped working in password fields. How do I fix this?](#my-keyboard-shortcut-stopped-working-in-password-fields-how-do-i-fix-this)
-* [Translations](#translations)
-* [Motivation](#motivation)
-* [License](#license)
-
-<!-- vim-markdown-toc -->
-
-## Features
-
-* Lightweight and fast
-* Keyboard-first
-* Secure and private
-* Native UI
-* Open source and free
+Under active development. See [FORK.md](./FORK.md) for the relationship to upstream and
+the cherry-pick checklist.
 
 ## Install
 
-Download the latest version from the [releases](https://github.com/p0deje/Maccy/releases/latest) page, or use [Homebrew](https://brew.sh/):
+No binary releases yet. Build from source with Xcode 26 or newer:
 
 ```sh
-brew install maccy
+git clone https://github.com/manorajesh/deja-vu.git
+cd deja-vu
+xcodebuild -project Maccy.xcodeproj -scheme DejaVu -configuration Debug build
 ```
 
-## Usage
+The Xcode project and source directory are still named `Maccy` on purpose — see
+[FORK.md](./FORK.md#policy).
 
-1. <kbd>SHIFT (⇧)</kbd> + <kbd>COMMAND (⌘)</kbd> + <kbd>C</kbd> to popup Maccy or click on its icon in the menu bar.
-2. Type what you want to find.
-3. To select the history item you wish to copy, press <kbd>ENTER</kbd>, or click the item, or use <kbd>COMMAND (⌘)</kbd> + `n` shortcut.
-4. To choose the history item and paste, press <kbd>OPTION (⌥)</kbd> + <kbd>ENTER</kbd>, or <kbd>OPTION (⌥)</kbd> + <kbd>CLICK</kbd> the item, or use <kbd>OPTION (⌥)</kbd> + `n` shortcut.
-5. To choose the history item and paste without formatting, press <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> + <kbd>ENTER</kbd>, or <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> + <kbd>CLICK</kbd> the item, or use <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> + `n` shortcut.
-6. To delete the history item, press <kbd>OPTION (⌥)</kbd> + <kbd>DELETE (⌫)</kbd>.
-7. To see the full text of the history item, wait a couple of seconds for tooltip.
-8. To pin the history item so that it remains on top of the list, press <kbd>OPTION (⌥)</kbd> + <kbd>P</kbd>. The item will be moved to the top with a random but permanent keyboard shortcut. To unpin it, press <kbd>OPTION (⌥)</kbd> + <kbd>P</kbd> again.
-9. To clear all unpinned items, select _Clear_ in the menu, or press <kbd>OPTION (⌥)</kbd> + <kbd>COMMAND (⌘)</kbd> + <kbd>DELETE (⌫)</kbd>. To clear all items including pinned, select _Clear_ in the menu with  <kbd>OPTION (⌥)</kbd> pressed, or press <kbd>SHIFT (⇧)</kbd> + <kbd>OPTION (⌥)</kbd> + <kbd>COMMAND (⌘)</kbd> + <kbd>DELETE (⌫)</kbd>.
-10. To disable Maccy and ignore new copies, click on the menu icon with <kbd>OPTION (⌥)</kbd> pressed.
-11. To ignore only the next copy, click on the menu icon with <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> pressed.
-12. To customize the behavior, check "Preferences…" window, or press <kbd>COMMAND (⌘)</kbd> + <kbd>,</kbd>.
+## Importing from Maccy
+
+déjà-vu is sandboxed and cannot read Maccy's container directly. Quit Maccy first so it
+checkpoints its WAL, copy `Storage.sqlite`, `Storage.sqlite-wal` and `Storage.sqlite-shm`
+out of `~/Library/Containers/org.p0deje.Maccy/Data/Library/Application Support/Maccy/`
+into a normal folder, then point the import wizard at it. All three files matter — your
+most recent clips live in the WAL.
+
+## Threat model
+
+With FileVault on, encrypting the database buys you protection against Time Machine
+backups, cloud sync, and other processes running as your user. It does **not** protect a
+running process's memory, and it is not a defence against someone who has your unlocked
+machine.
+
+Secure delete is crypto-shredding. Overwrite-in-place does not work on APFS —
+copy-on-write means the old bytes cannot reliably be scribbled over, and local snapshots
+may retain them regardless. Destroying a 32-byte key is a guarantee that scrubbing pages
+is not. Out of reach, and documented in-app as such: APFS local snapshots, Time Machine
+backups taken before the delete, the OS pasteboard itself, and this app's own memory
+until it relaunches.
 
 ## Advanced
 
-### Ignore Copied Items
-
-You can tell Maccy to ignore all copied items:
+The `defaults` domain is `com.mano.dejavu`:
 
 ```sh
-defaults write org.p0deje.Maccy ignoreEvents true # default is false
+defaults write com.mano.dejavu ignoreEvents true   # stop recording
+defaults write com.mano.dejavu ignoreEvents false  # resume
+defaults write com.mano.dejavu clipboardCheckInterval 0.1
 ```
 
-This is useful if you have some workflow for copying sensitive data. You can set `ignoreEvents` to true, copy the data and set `ignoreEvents` back to false.
+Everything documented in [Maccy's README](https://github.com/p0deje/Maccy#advanced)
+applies, substituting that domain.
 
-You can also click the menu icon with <kbd>OPTION (⌥)</kbd> pressed. To ignore only the next copy, click with <kbd>OPTION (⌥)</kbd> + <kbd>SHIFT (⇧)</kbd> pressed.
+## Credit
 
-### Ignore Custom Copy Types
-
-By default Maccy will ignore certain copy types that are considered to be confidential
-or temporary. The default list always include the following types:
-
-* `org.nspasteboard.TransientType`
-* `org.nspasteboard.ConcealedType`
-* `org.nspasteboard.AutoGeneratedType`
-
-Also, default configuration includes the following types but they can be removed
-or overwritten:
-
-* `com.agilebits.onepassword`
-* `com.typeit4me.clipping`
-* `de.petermaurer.TransientPasteboardType`
-* `Pasteboard generator type`
-* `net.antelle.keeweb`
-
-You can add additional custom types using settings.
-To find what custom types are used by an application, you can use
-free application [Pasteboard-Viewer](https://github.com/sindresorhus/Pasteboard-Viewer).
-Simply download the application, open it, copy something from the application you
-want to ignore and look for any custom types in the left sidebar. [Here is an example
-of using this approach to ignore Adobe InDesign](https://github.com/p0deje/Maccy/issues/125).
-
-### Speed up Clipboard Check Interval
-
-By default, Maccy checks clipboard every 500 ms, which should be enough for most users. If you want
-to speed it up, you can change it with `defaults`:
-
-```sh
-defaults write org.p0deje.Maccy clipboardCheckInterval 0.1 # 100 ms
-```
-
-## FAQ
-
-### Why doesn't it paste when I select an item in history?
-
-1. Make sure you have "Paste automatically" enabled in Preferences.
-2. Make sure "Maccy" is added to System Settings -> Privacy & Security -> Accessibility.
-
-### When assigning a hotkey to open Maccy, it says that this hotkey is already used in some system setting.
-
-1. Open System settings -> Keyboard -> Keyboard Shortcuts.
-2. Find where that hotkey is used. For example, "Convert text to simplified Chinese" is under Services -> Text.
-3. Disable that hotkey or remove assigned combination ([screenshot](https://github.com/p0deje/Maccy/assets/576152/446719e6-c3e5-4eb0-95fb-5a811066487f)).
-4. Restart Maccy.
-5. Assign hotkey in Maccy settings.
-
-### How to restore hidden footer?
-
-1. Open Maccy window.
-2. Press <kbd>COMMAND (⌘)</kbd> + <kbd>,</kbd> to open preferences.
-3. Enable footer in Appearance section.
-
-If for some reason it doesn't work, run the following command in Terminal.app:
-
-```sh
-defaults write org.p0deje.Maccy showFooter 1
-```
-
-### How to ignore copies from [Universal Clipboard](https://support.apple.com/en-us/102430)?
-
-1. Open Preferences -> Ignore -> Pasteboard Types.
-2. Add `com.apple.is-remote-clipboard`.
-
-### My keyboard shortcut stopped working in password fields. How do I fix this?
-
-If your shortcut produces a character (like `Option+C` → "ç"), macOS security may block it in password fields. Use [Karabiner-Elements](https://karabiner-elements.pqrs.org/) to remap your shortcut to a different combination like `Cmd+Shift+C`. [See detailed solution](docs/keyboard-shortcut-password-fields.md).
-
-## Translations
-
-The translations are hosted in [Weblate](https://hosted.weblate.org/engage/maccy/).
-You can use it to suggest changes in translations and localize the application to a new language.
-
-[![Translation status](https://hosted.weblate.org/widget/maccy/multi-auto.svg)](https://hosted.weblate.org/engage/maccy/)
-
-## Motivation
-
-There are dozens of similar applications out there, so why build another?
-Over the past years since I moved from Linux to macOS, I struggled to find
-a clipboard manager that is as free and simple as [Parcellite](http://parcellite.sourceforge.net),
-but I couldn't. So I've decided to build one.
-
-Also, I wanted to learn Swift and get acquainted with macOS application development.
-
+déjà-vu exists because Maccy is a good, small, fast program that solves the capture
+problem correctly. Everything below the archive layer is Alexey Rodionov's work, and the
+translations are the work of Maccy's many contributors.
 
 ## License
 
-[MIT](./LICENSE)
+[MIT](./LICENSE), inherited from Maccy.

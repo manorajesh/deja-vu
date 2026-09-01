@@ -1,5 +1,5 @@
 import XCTest
-@testable import Maccy
+@testable import DejaVu
 
 final class UnsafeForTitleLayoutTests: XCTestCase {
   private let objectReplacement = "\u{FFFC}"

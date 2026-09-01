@@ -1,7 +1,7 @@
 import XCTest
 import Defaults
 import SwiftData
-@testable import Maccy
+@testable import DejaVu
 
 @MainActor
 class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length

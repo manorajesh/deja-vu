@@ -1,6 +1,6 @@
 import XCTest
 import Defaults
-@testable import Maccy
+@testable import DejaVu
 
 // swiftlint:disable type_body_length
 class ClipboardTests: XCTestCase {

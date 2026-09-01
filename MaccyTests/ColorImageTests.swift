@@ -1,5 +1,5 @@
 import XCTest
-@testable import Maccy
+@testable import DejaVu
 
 class ColorImageTests: XCTestCase {
   func testColorImageFromShortHex() {
