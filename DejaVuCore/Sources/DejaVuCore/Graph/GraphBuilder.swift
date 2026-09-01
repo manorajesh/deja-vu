@@ -37,7 +37,9 @@ public struct GraphBuilder: Sendable {
   @discardableResult
   public func rebuild() throws -> GraphBuildResult {
     let vectors = try store.allVectors(kind: .text)
-    guard vectors.count > 1 else { return GraphBuildResult() }
+    // A single clip still needs a position. Bailing out here left the very first clip in a
+    // new archive absent from the map entirely, with nothing to explain why.
+    guard !vectors.isEmpty else { return GraphBuildResult() }
 
     let matrix = VectorMatrix(vectors: vectors)
     let neighbours = KNN.neighbours(in: matrix, k: k, floor: similarityFloor)

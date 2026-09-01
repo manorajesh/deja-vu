@@ -72,7 +72,13 @@ public struct HashingEmbedder: TextEmbedder {
 
   private func embedOne(_ text: String) -> [Float] {
     var accumulator = [Float](repeating: 0, count: dimensions)
-    let features = Self.features(of: text)
+    // Strip the task prefix before extracting features.
+    //
+    // A real instruction-tuned model *needs* the prefix — it changes what the model
+    // computes. This one is a bag of hashed n-grams, so a constant prefix is pure noise
+    // that dilutes every vector, and worse, the document and query prefixes differ, so
+    // keeping them would push every query away from every document it should match.
+    let features = Self.features(of: Self.strippingPrefix(text))
     guard !features.isEmpty else { return accumulator }
 
     for (feature, count) in features {
@@ -115,6 +121,13 @@ public struct HashingEmbedder: TextEmbedder {
       }
     }
     return counts
+  }
+
+  static func strippingPrefix(_ text: String) -> String {
+    for prefix in [EmbeddingPrefix.document, EmbeddingPrefix.query] where text.hasPrefix(prefix) {
+      return String(text.dropFirst(prefix.count))
+    }
+    return text
   }
 
   static func fnv1a(_ string: String) -> UInt64 {

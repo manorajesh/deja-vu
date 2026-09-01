@@ -178,14 +178,20 @@ final class GraphModel {
        let vectors = try? store.allVectors(kind: .text) {
       let matrix = VectorMatrix(vectors: vectors)
       let neighbours = KNN.search(query: queryVector, binaryCodes: codes, matrix: matrix, limit: 60)
-        .filter { $0.similarity >= KNN.defaultSimilarityFloor }
-      matches.formUnion(neighbours.map(\.id))
 
+      // The floor decides what counts as a *match* worth highlighting...
+      matches.formUnion(neighbours.filter { $0.similarity >= KNN.defaultSimilarityFloor }.map(\.id))
+
+      // ...but the marker is placed from the nearest neighbours whatever their similarity.
+      // A query that matches nothing strongly still lands somewhere, and showing the user
+      // that it landed in an empty region is exactly the information they need. Suppressing
+      // the marker in that case hides the most useful answer the view can give.
       let positions = Dictionary(uniqueKeysWithValues: nodes.map { ($0.id, LayoutPoint(x: $0.position.x, y: $0.position.y)) })
-      let placed = LayoutOptimizer.placeNewPoint(
-        neighbours: neighbours, existing: positions, seed: UInt64(truncatingIfNeeded: query.hashValue), jitter: 0
-      )
-      if !neighbours.isEmpty {
+      let anchors = Array(neighbours.prefix(8)).filter { $0.similarity > 0 }
+      if !anchors.isEmpty {
+        let placed = LayoutOptimizer.placeNewPoint(
+          neighbours: anchors, existing: positions, seed: UInt64(truncatingIfNeeded: query.hashValue), jitter: 0
+        )
         marker = CGPoint(x: placed.x, y: placed.y)
       }
     }

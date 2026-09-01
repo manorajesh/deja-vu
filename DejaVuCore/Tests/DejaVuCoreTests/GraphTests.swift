@@ -305,6 +305,20 @@ struct GraphBuilderTests {
     }
   }
 
+  @Test("a lone clip still gets a position")
+  func singleClipIsPlaced() async throws {
+    let dir = TempDirectory()
+    let store = try ArchiveStore(directory: dir.url, keyStore: InMemoryKeyStore())
+    _ = try store.insert(NewClip(contents: [text("the only thing in this archive so far")]))
+    _ = try await EmbeddingPipeline(store: store, embedder: HashingEmbedder()).drain()
+
+    let result = try GraphBuilder(store: store).rebuild()
+    #expect(result.nodes == 1)
+    #expect(try store.layout().count == 1)
+    // And it reaches the graph's projection read, which is what the window draws.
+    #expect(try store.projections().count == 1)
+  }
+
   @Test("session edges connect clips copied close together in time")
   func sessionEdges() throws {
     let base = Date(timeIntervalSince1970: 1_700_000_000)

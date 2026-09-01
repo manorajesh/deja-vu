@@ -115,6 +115,9 @@ final class MaintenanceCoordinator {
       for clipID in unplaced {
         _ = try builder.placeNewClip(clipID)
       }
+      if !unplaced.isEmpty {
+        logger.info("Placed \(unplaced.count) newly embedded clips on the map")
+      }
     } catch {
       logger.error("Placing new clips failed: \(String(reflecting: error))")
     }

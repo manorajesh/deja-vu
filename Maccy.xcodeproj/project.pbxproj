@@ -162,6 +162,7 @@
 		DE2A00000000000000000066 /* ArchiveSettingsPane.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000065 /* ArchiveSettingsPane.swift */; };
 		DE2A00000000000000000068 /* ArchiveSettingsModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000067 /* ArchiveSettingsModel.swift */; };
 		DE2A000000000000000000CB /* ArchiveSettings.strings in Resources */ = {isa = PBXBuildFile; fileRef = DE2A000000000000000000CA /* ArchiveSettings.strings */; };
+		DE2A00000000000000000302 /* GraphModelTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000301 /* GraphModelTests.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -603,6 +604,7 @@
 		DE2A00000000000000000065 /* ArchiveSettingsPane.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveSettingsPane.swift; sourceTree = "<group>"; };
 		DE2A00000000000000000067 /* ArchiveSettingsModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ArchiveSettingsModel.swift; sourceTree = "<group>"; };
 		DE2A000000000000000000C9 /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/ArchiveSettings.strings; sourceTree = "<group>"; };
+		DE2A00000000000000000301 /* GraphModelTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphModelTests.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -777,6 +779,7 @@
 				C0FFEE000000000000000004 /* ShortenedTests.swift */,
 				FFFC00000000000000000004 /* UnsafeForTitleLayoutTests.swift */,
 				DAE2850123225BD90080E394 /* ColorImageTests.swift */,
+				DE2A00000000000000000301 /* GraphModelTests.swift */,
 				DA360DB21E3DF137005C6F6B /* HistoryTests.swift */,
 				DA1EDE422045B35300479723 /* HistoryDecoratorTests.swift */,
 				DAFE2DE8268A9B1B00990986 /* HistoryItemTests.swift */,
@@ -1153,6 +1156,7 @@
 				CA110ED10000000000000001 /* CollectionSurroundingTests.swift in Sources */,
 				C0FFEE000000000000000003 /* ShortenedTests.swift in Sources */,
 				FFFC00000000000000000003 /* UnsafeForTitleLayoutTests.swift in Sources */,
+				DE2A00000000000000000302 /* GraphModelTests.swift in Sources */,
 				DA360DB31E3DF137005C6F6B /* HistoryTests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

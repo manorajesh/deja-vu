@@ -46,6 +46,13 @@ public struct LayoutParameters: Sendable {
   public var seed: UInt64
   /// Guards against a single edge yanking a point across the map in one step.
   public var gradientClamp: Double
+  /// Learning rate multiplier when the layout is seeded from existing coordinates.
+  ///
+  /// A relayout of an already-converged map should refine it, not re-anneal it. Starting
+  /// again at the full rate re-shakes every node hard enough that the map visibly moves
+  /// between runs even when nothing about the data changed — which is precisely the
+  /// failure the seeding and the Procrustes alignment exist to prevent.
+  public var refinementScale: Double
 
   public static let `default` = LayoutParameters(
     epochs: 300,
@@ -54,7 +61,8 @@ public struct LayoutParameters: Sendable {
     a: 1.577,
     b: 0.895,
     seed: 0x5eed_1234_5678_9abc,
-    gradientClamp: 4.0
+    gradientClamp: 4.0,
+    refinementScale: 0.25
   )
 
   public init(
@@ -64,7 +72,8 @@ public struct LayoutParameters: Sendable {
     a: Double,
     b: Double,
     seed: UInt64,
-    gradientClamp: Double
+    gradientClamp: Double,
+    refinementScale: Double = 0.25
   ) {
     self.epochs = epochs
     self.initialLearningRate = initialLearningRate
@@ -73,6 +82,7 @@ public struct LayoutParameters: Sendable {
     self.b = b
     self.seed = seed
     self.gradientClamp = gradientClamp
+    self.refinementScale = refinementScale
   }
 }
 
@@ -121,8 +131,15 @@ public enum LayoutOptimizer {
     let b = parameters.b
     let clamp = parameters.gradientClamp
 
+    // Interpolate between annealing and refining by how much of the map was already placed.
+    // A first run (nothing seeded) needs the full rate to find a structure at all; a
+    // rebuild of a fully-seeded map only needs to settle.
+    let seededFraction = ids.isEmpty ? 0 : Double(ids.filter { initial[$0] != nil }.count) / Double(ids.count)
+    let learningRate = parameters.initialLearningRate
+      * (1.0 - seededFraction * (1.0 - parameters.refinementScale))
+
     for epoch in 0..<parameters.epochs {
-      let alpha = parameters.initialLearningRate * (1.0 - Double(epoch) / Double(parameters.epochs))
+      let alpha = learningRate * (1.0 - Double(epoch) / Double(parameters.epochs))
       guard alpha > 0 else { break }
 
       for (source, target, weight) in resolved {
