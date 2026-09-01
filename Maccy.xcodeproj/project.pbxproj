@@ -155,6 +155,10 @@
 		DAFE2DE9268A9B1B00990986 /* HistoryItemTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAFE2DE8268A9B1B00990986 /* HistoryItemTests.swift */; };
 		DAFEF0B8249D7DEE006029E8 /* KeyboardShortcuts.Name+Shortcuts.swift in Sources */ = {isa = PBXBuildFile; fileRef = DAFEF0B7249D7DEE006029E8 /* KeyboardShortcuts.Name+Shortcuts.swift */; };
 		F18F166970893C503065D056 /* View+ButtonAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB2945CD7912BE7C7D330C27 /* View+ButtonAction.swift */; };
+		DE2A00000000000000000002 /* GraphModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000001 /* GraphModel.swift */; };
+		DE2A00000000000000000004 /* GraphView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000003 /* GraphView.swift */; };
+		DE2A00000000000000000006 /* GraphWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000005 /* GraphWindowController.swift */; };
+		DE2A00000000000000000009 /* MaintenanceCoordinator.swift in Sources */ = {isa = PBXBuildFile; fileRef = DE2A00000000000000000008 /* MaintenanceCoordinator.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -589,6 +593,10 @@
 		EB2945CD7912BE7C7D330C27 /* View+ButtonAction.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "View+ButtonAction.swift"; sourceTree = "<group>"; };
 		E5885F0587B04A99933245E6 /* km */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = km; path = km.lproj/AdvancedSettings.strings; sourceTree = "<group>"; };
 		F2E5FA9061DA4866BCFAFE90 /* km */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = km; path = km.lproj/AppearanceSettings.strings; sourceTree = "<group>"; };
+		DE2A00000000000000000001 /* GraphModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphModel.swift; sourceTree = "<group>"; };
+		DE2A00000000000000000003 /* GraphView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphView.swift; sourceTree = "<group>"; };
+		DE2A00000000000000000005 /* GraphWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphWindowController.swift; sourceTree = "<group>"; };
+		DE2A00000000000000000008 /* MaintenanceCoordinator.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MaintenanceCoordinator.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -848,6 +856,8 @@
 				2FBB7A252B5FECBB00C65BBE /* Extensions */,
 				DA68F91F28BD819E007E2F25 /* Intents */,
 				DA05B50F2C234C1C006980FE /* Models */,
+				DE2A00000000000000000007 /* Graph */,
+				DE2A0000000000000000000A /* Maintenance */,
 				DA3BCB902C3EEC1000B01BC1 /* Observables */,
 				DA181178247D150B00066D55 /* Settings */,
 				DA21AD3C249E85BD003E7C98 /* Sounds */,
@@ -888,6 +898,24 @@
 				4762D6992467226100B3A2BA /* Localizable.strings */,
 			);
 			path = Maccy;
+			sourceTree = "<group>";
+		};
+		DE2A00000000000000000007 /* Graph */ = {
+			isa = PBXGroup;
+			children = (
+				DE2A00000000000000000001 /* GraphModel.swift */,
+				DE2A00000000000000000003 /* GraphView.swift */,
+				DE2A00000000000000000005 /* GraphWindowController.swift */,
+			);
+			path = Graph;
+			sourceTree = "<group>";
+		};
+		DE2A0000000000000000000A /* Maintenance */ = {
+			isa = PBXGroup;
+			children = (
+				DE2A00000000000000000008 /* MaintenanceCoordinator.swift */,
+			);
+			path = Maintenance;
 			sourceTree = "<group>";
 		};
 /* End PBXGroup section */
@@ -1135,6 +1163,10 @@
 				2F0EC77D2E773314003E2EA9 /* Selection.swift in Sources */,
 				DA1969102C3F0AAC00258481 /* KeyShortcut.swift in Sources */,
 				DA9C3C622C20E1BF0056795D /* IgnoreRegexpsSettingsView.swift in Sources */,
+				DE2A00000000000000000002 /* GraphModel.swift in Sources */,
+				DE2A00000000000000000004 /* GraphView.swift in Sources */,
+				DE2A00000000000000000006 /* GraphWindowController.swift in Sources */,
+				DE2A00000000000000000009 /* MaintenanceCoordinator.swift in Sources */,
 				DA243D142C2F66DD0012A27F /* Storage.swift in Sources */,
 				2F0EC7812E773F1D003E2EA9 /* PasteStack.swift in Sources */,
 				DA5078992CF2676B00215488 /* MouseMovedViewModifer.swift in Sources */,

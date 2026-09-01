@@ -13,13 +13,17 @@ public protocol ArchiveKeyStore: Sendable {
 
 public extension ArchiveKeyStore {
   /// Returns the existing key, or mints and stores a fresh 32-byte one.
-  func loadOrCreateKey(named name: String) throws -> Data {
+  ///
+  /// `wasCreated` matters more than it looks: minting a key when one already existed but
+  /// could not be read turns an existing archive into undecryptable noise. Callers must
+  /// check it against whether a database is already on disk.
+  func loadOrCreateKey(named name: String) throws -> (key: Data, wasCreated: Bool) {
     if let existing = try key(named: name) {
-      return existing
+      return (existing, false)
     }
     let fresh = Data.randomKey()
     try store(fresh, named: name)
-    return fresh
+    return (fresh, true)
   }
 }
 
@@ -48,12 +52,19 @@ public extension Data {
   }
 }
 
-/// The real key store: a generic-password item in the data-protection keychain.
+/// The real key store: a generic-password item in the keychain.
 ///
-/// `kSecUseDataProtectionKeychain` is what binds the item to this application's code
-/// signing identity — a different binary, or a re-signed one, cannot read it. Paired with
-/// `WhenUnlockedThisDeviceOnly` so the key is never in an iCloud Keychain sync set and
+/// Prefers the data-protection keychain, which is what binds an item to this application's
+/// code signing identity — a different binary, or a re-signed one, cannot read it. Paired
+/// with `WhenUnlockedThisDeviceOnly` so the key is never in an iCloud Keychain sync set and
 /// never leaves the machine in a backup.
+///
+/// The data-protection keychain requires the `keychain-access-groups` entitlement, which
+/// only a provisioned signing identity can carry. A locally-built or ad-hoc-signed copy has
+/// no such identity and every call returns `errSecMissingEntitlement`, so this falls back to
+/// the legacy file keychain rather than refusing to launch. The fallback is a genuine
+/// weakening — the legacy keychain scopes access by ACL rather than by code signature — and
+/// it is reported, not hidden.
 public struct KeychainKeyStore: ArchiveKeyStore {
   private let service: String
 
@@ -61,41 +72,71 @@ public struct KeychainKeyStore: ArchiveKeyStore {
     self.service = service
   }
 
-  private func baseQuery(_ name: String) -> [String: Any] {
-    [
+  /// Whether the last operation had to fall back. Surfaced so the app can say so.
+  public static let usedLegacyKeychain = Mutex(false)
+
+  private func baseQuery(_ name: String, dataProtection: Bool) -> [String: Any] {
+    var query: [String: Any] = [
       kSecClass as String: kSecClassGenericPassword,
       kSecAttrService as String: service,
-      kSecAttrAccount as String: name,
-      kSecUseDataProtectionKeychain as String: true
+      kSecAttrAccount as String: name
     ]
+    if dataProtection {
+      query[kSecUseDataProtectionKeychain as String] = true
+    }
+    return query
   }
 
-  public func key(named name: String) throws -> Data? {
-    var query = baseQuery(name)
-    query[kSecReturnData as String] = true
-    query[kSecMatchLimit as String] = kSecMatchLimitOne
+  /// Runs `attempt` against the data-protection keychain, retrying on the legacy one only
+  /// when the entitlement is missing. Any other failure is a real failure and propagates.
+  private func withKeychain(_ attempt: (Bool) -> OSStatus) -> OSStatus {
+    let status = attempt(true)
+    guard status == errSecMissingEntitlement else { return status }
+    Self.usedLegacyKeychain.set(true)
+    return attempt(false)
+  }
 
-    var item: CFTypeRef?
-    let status = SecItemCopyMatching(query as CFDictionary, &item)
-    switch status {
-    case errSecSuccess:
-      return item as? Data
-    case errSecItemNotFound:
-      return nil
-    default:
-      throw KeyStoreError.keychain(status, "read")
+  /// Looks in the data-protection keychain first, then the legacy one.
+  ///
+  /// Both must be searched, and this is the subtle part: querying the data-protection
+  /// keychain without the entitlement returns `errSecItemNotFound`, not a permission error.
+  /// A read that stopped there would conclude "no key exists", mint a fresh one, and leave
+  /// the existing archive permanently undecryptable — on every single launch.
+  public func key(named name: String) throws -> Data? {
+    for dataProtection in [true, false] {
+      var item: CFTypeRef?
+      var query = baseQuery(name, dataProtection: dataProtection)
+      query[kSecReturnData as String] = true
+      query[kSecMatchLimit as String] = kSecMatchLimitOne
+      let status = SecItemCopyMatching(query as CFDictionary, &item)
+
+      switch status {
+      case errSecSuccess:
+        if !dataProtection { Self.usedLegacyKeychain.set(true) }
+        return item as? Data
+      case errSecItemNotFound, errSecMissingEntitlement:
+        continue
+      default:
+        throw KeyStoreError.keychain(status, "read")
+      }
     }
+    return nil
   }
 
   public func store(_ key: Data, named name: String) throws {
-    var attributes = baseQuery(name)
-    attributes[kSecValueData as String] = key
-    attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
-
-    let status = SecItemAdd(attributes as CFDictionary, nil)
+    let status = withKeychain { dataProtection in
+      var attributes = baseQuery(name, dataProtection: dataProtection)
+      attributes[kSecValueData as String] = key
+      attributes[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+      return SecItemAdd(attributes as CFDictionary, nil)
+    }
     if status == errSecDuplicateItem {
-      let update = [kSecValueData as String: key] as CFDictionary
-      let updateStatus = SecItemUpdate(baseQuery(name) as CFDictionary, update)
+      let updateStatus = withKeychain { dataProtection in
+        SecItemUpdate(
+          baseQuery(name, dataProtection: dataProtection) as CFDictionary,
+          [kSecValueData as String: key] as CFDictionary
+        )
+      }
       guard updateStatus == errSecSuccess else {
         throw KeyStoreError.keychain(updateStatus, "update")
       }
@@ -107,10 +148,30 @@ public struct KeychainKeyStore: ArchiveKeyStore {
   }
 
   public func deleteKey(named name: String) throws {
-    let status = SecItemDelete(baseQuery(name) as CFDictionary)
+    let status = withKeychain { dataProtection in
+      SecItemDelete(baseQuery(name, dataProtection: dataProtection) as CFDictionary)
+    }
     guard status == errSecSuccess || status == errSecItemNotFound else {
       throw KeyStoreError.keychain(status, "delete")
     }
+  }
+}
+
+/// A minimal lock-guarded box, so the fallback flag is readable from anywhere.
+public final class Mutex<Value>: @unchecked Sendable {
+  private var value: Value
+  private let lock = NSLock()
+
+  public init(_ value: Value) { self.value = value }
+
+  public func get() -> Value {
+    lock.lock(); defer { lock.unlock() }
+    return value
+  }
+
+  public func set(_ newValue: Value) {
+    lock.lock(); defer { lock.unlock() }
+    value = newValue
   }
 }
 

@@ -34,6 +34,7 @@ class AppState: Sendable {
 
   private let about = About()
   private var settingsWindowController: SettingsWindowController?
+  private var graphWindowController: GraphWindowController?
 
   init(history: History, footer: Footer) {
     self.history = history
@@ -103,6 +104,15 @@ class AppState: Sendable {
 
   func openAbout() {
     about.openAbout(nil)
+  }
+
+  /// Opens the map. Held onto rather than recreated so it keeps its size and position.
+  @MainActor
+  func openGraph() {
+    if graphWindowController == nil {
+      graphWindowController = GraphWindowController()
+    }
+    graphWindowController?.show()
   }
 
   @MainActor

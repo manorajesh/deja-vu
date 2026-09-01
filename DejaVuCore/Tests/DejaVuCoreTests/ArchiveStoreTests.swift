@@ -215,6 +215,42 @@ struct ArchiveStoreTests {
     #expect(try ArchiveSchema.migrator().migrate(reopened.queue).isEmpty)
   }
 
+  @Test("an existing archive with a missing key fails loudly instead of minting a new one")
+  func missingKeyForExistingArchiveIsReported() throws {
+    // Exactly the shape of a real bug this caught: the keychain read said "no key" while an
+    // archive sat on disk, so every launch minted a fresh key and the archive could never be
+    // decrypted again. Failing here is the only safe outcome.
+    let dir = TempDirectory()
+    let keyStore = InMemoryKeyStore()
+    do {
+      let store = try ArchiveStore(directory: dir.url, keyStore: keyStore)
+      _ = try store.insert(NewClip(contents: [text("irreplaceable")]))
+    }
+    // Simulate the key going missing: a keychain reset, or a re-signed binary.
+    try keyStore.deleteKey(named: ArchiveStore.mainKeyName)
+
+    var thrown: Error?
+    do {
+      _ = try ArchiveStore(directory: dir.url, keyStore: keyStore)
+    } catch {
+      thrown = error
+    }
+    guard case .some(ArchiveError.keyMissingForExistingArchive) = thrown as? ArchiveError else {
+      Issue.record("expected keyMissingForExistingArchive, got \(String(describing: thrown))")
+      return
+    }
+  }
+
+  @Test("loadOrCreateKey reports whether it had to mint a key")
+  func loadOrCreateKeyReportsCreation() throws {
+    let keyStore = InMemoryKeyStore()
+    let first = try keyStore.loadOrCreateKey(named: "probe")
+    #expect(first.wasCreated)
+    let second = try keyStore.loadOrCreateKey(named: "probe")
+    #expect(!second.wasCreated)
+    #expect(second.key == first.key)
+  }
+
   @Test("a different key cannot open the archive")
   func archiveIsUnreadableWithoutItsKeys() throws {
     let dir = TempDirectory()

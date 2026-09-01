@@ -117,6 +117,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     ) {
       ContentView()
     }
+
+    // Embedding, layout and image tiering all run here, on a timer, off the capture path.
+    MaintenanceCoordinator.shared.start()
   }
 
   func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {

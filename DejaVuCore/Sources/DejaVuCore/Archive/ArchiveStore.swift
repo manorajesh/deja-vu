@@ -1,5 +1,22 @@
 import Foundation
 
+public enum ArchiveError: Error, CustomStringConvertible {
+  /// An archive exists on disk but its key could not be found.
+  case keyMissingForExistingArchive(String)
+
+  public var description: String {
+    switch self {
+    case .keyMissingForExistingArchive(let path):
+      return """
+        An encrypted archive already exists at \(path), but its key is not in the Keychain, \
+        so it cannot be opened. This happens if the Keychain was reset, or if the app was \
+        rebuilt with a different signing identity. The archive's contents are not \
+        recoverable without that key. Move the file aside to start a new archive.
+        """
+    }
+  }
+}
+
 /// A clip on its way into the archive.
 public struct NewClip: Sendable {
   public var contents: [ClipContent]
@@ -68,13 +85,22 @@ public final class ArchiveStore: @unchecked Sendable {
     self.keyStore = keyStore
     try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
 
-    let mainKey = try keyStore.loadOrCreateKey(named: Self.mainKeyName)
-    let blobKey = try keyStore.loadOrCreateKey(named: Self.blobKeyName)
+    let (mainKey, mainKeyIsNew) = try keyStore.loadOrCreateKey(named: Self.mainKeyName)
+    let (blobKey, _) = try keyStore.loadOrCreateKey(named: Self.blobKeyName)
 
     // Computed locally: `queue` is not initialised yet, so the computed properties that
     // derive these paths are not available to `self` here.
     let mainPath = directory.appendingPathComponent("Archive.sqlite").path
     let blobPath = directory.appendingPathComponent("Blobs.sqlite").path
+
+    // A freshly minted key alongside a database that already exists means the real key was
+    // not found — a keychain reset, a re-signed binary, a different user. Opening would
+    // fail with a confusing "file is not a database"; worse, anything that treated that as
+    // "start fresh" would strand the archive behind a key nobody has. Say so instead.
+    if mainKeyIsNew, FileManager.default.fileExists(atPath: mainPath),
+       (try? FileManager.default.attributesOfItem(atPath: mainPath)[.size] as? Int).flatMap({ $0 }) ?? 0 > 0 {
+      throw ArchiveError.keyMissingForExistingArchive(mainPath)
+    }
 
     let connection = try SQLiteConnection(path: mainPath, key: mainKey)
     try connection.configureForArchive()

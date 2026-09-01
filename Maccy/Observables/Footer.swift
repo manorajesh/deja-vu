@@ -59,6 +59,15 @@ class Footer: ItemsContainer {
         }
       },
       FooterItem(
+        title: "graph",
+        shortcuts: [KeyShortcut(key: .g, modifierFlags: [.command])],
+        help: "graph_tooltip"
+      ) {
+        Task { @MainActor in
+          AppState.shared.openGraph()
+        }
+      },
+      FooterItem(
         title: "preferences",
         shortcuts: [KeyShortcut(key: .comma)]
       ) {
