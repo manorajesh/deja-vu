@@ -3,3 +3,7 @@ Maccy.xcodeproj/project.xcworkspace/xcshareddata
 .idea
 .DS_Store
 Maccy/.DS_Store
+
+# Swift Package Manager (DejaVuCore)
+.build/
+.swiftpm/
