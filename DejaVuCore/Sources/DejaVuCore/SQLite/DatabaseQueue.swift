@@ -26,6 +26,7 @@ public final class DatabaseQueue: @unchecked Sendable {
 
   /// Runs `body` with exclusive access to the connection. Re-entrant: calling `sync`
   /// from inside `sync` runs inline instead of deadlocking on itself.
+  @discardableResult
   public func sync<T>(_ body: (SQLiteConnection) throws -> T) rethrows -> T {
     if isOnQueue {
       return try body(connection)
@@ -38,6 +39,7 @@ public final class DatabaseQueue: @unchecked Sendable {
   /// `BEGIN IMMEDIATE` rather than the default deferred begin: it takes the write lock up
   /// front, so a busy database fails fast at the top instead of half-way through a batch.
   /// Nested calls become savepoints so a caller need not know whether it is already inside one.
+  @discardableResult
   public func write<T>(_ body: (SQLiteConnection) throws -> T) throws -> T {
     try sync { connection in
       if connection.isInTransaction {
@@ -66,6 +68,7 @@ public final class DatabaseQueue: @unchecked Sendable {
     }
   }
 
+  @discardableResult
   public func read<T>(_ body: (SQLiteConnection) throws -> T) throws -> T {
     try sync { try body($0) }
   }
