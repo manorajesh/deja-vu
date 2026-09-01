@@ -121,6 +121,22 @@ app is the terminal, and both fail. This is inherited from upstream and unrelate
 fork; measured on this machine the frontmost bundle id during a test run is
 `com.mitchellh.ghostty`.
 
+## Building and signing locally
+
+```sh
+xcodebuild -project Maccy.xcodeproj -scheme DejaVu -configuration Debug \
+  -destination 'platform=macOS' build \
+  CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
+  CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES
+```
+
+`CODE_SIGNING_ALLOWED=NO` builds and runs, and is quietly wrong: the binary ends up
+`linker-signed` with no entitlements, so the App Sandbox does not apply and the archive is
+written to `~/Library/Application Support/DejaVu` rather than into the container. Check with
+`codesign -d --entitlements - <path>.app` — `com.apple.security.app-sandbox` must be listed.
+Running the executable directly from a shell has the same effect for a different reason, so
+launch the `.app` when verifying anything about paths or sandboxing.
+
 ## Adding new files
 
 `Maccy.xcodeproj` lists its sources explicitly — there are no file-system synchronized

@@ -39,8 +39,17 @@ No binary releases yet. Build from source with Xcode 26 or newer:
 ```sh
 git clone https://github.com/manorajesh/deja-vu.git
 cd deja-vu
-xcodebuild -project Maccy.xcodeproj -scheme DejaVu -configuration Debug build
+xcodebuild -project Maccy.xcodeproj -scheme DejaVu -configuration Debug \
+  -destination 'platform=macOS' build \
+  CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
+  CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES
 ```
+
+The signing arguments matter. Without an identity the build fails outright, and with
+`CODE_SIGNING_ALLOWED=NO` the binary gets a bare linker signature carrying no entitlements —
+which means no App Sandbox, and the archive lands in `~/Library/Application Support/DejaVu`
+instead of the app's container. Verify with `codesign -d --entitlements - <path>.app`; it
+should list `com.apple.security.app-sandbox`.
 
 The Xcode project and source directory are still named `Maccy` on purpose — see
 [FORK.md](./FORK.md#policy).

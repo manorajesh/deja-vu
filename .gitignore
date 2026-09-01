@@ -7,3 +7,6 @@ Maccy/.DS_Store
 # Swift Package Manager (DejaVuCore)
 .build/
 .swiftpm/
+
+# Coverage artifact from local test runs
+default.profraw
