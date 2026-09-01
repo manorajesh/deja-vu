@@ -158,6 +158,27 @@ public enum ArchiveSchema {
         """)
     }
 
+    migrator.register("008-simhash-bands") { db in
+      // Near-duplicate lookup by brute force is O(n) per clip, which is O(n^2) over a
+      // backfill and hopeless at archive scale. Banding fixes that: split the 64-bit
+      // SimHash into four 16-bit bands, and by the pigeonhole principle any two hashes
+      // within 3 bits of each other must agree exactly on at least one band. So a candidate
+      // lookup becomes four indexed equality probes instead of a full scan.
+      //
+      // Generated columns rather than maintained ones: they cannot drift from `simhash`.
+      // The `& 65535` matters — `simhash` is signed, so the shift is arithmetic.
+      for band in 0..<4 {
+        try db.execute("""
+          ALTER TABLE clips ADD COLUMN simhash_b\(band) INTEGER
+            GENERATED ALWAYS AS ((simhash >> \(band * 16)) & 65535) VIRTUAL;
+          """)
+        try db.execute("""
+          CREATE INDEX clips_simhash_b\(band) ON clips (simhash_b\(band))
+            WHERE simhash IS NOT NULL;
+          """)
+      }
+    }
+
     return migrator
   }
 }
