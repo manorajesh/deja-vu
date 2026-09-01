@@ -145,7 +145,6 @@ class HistoryItemDecoratorTests: XCTestCase {
       )
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.title = item.generateTitle()
     item.application = application
@@ -166,7 +165,6 @@ class HistoryItemDecoratorTests: XCTestCase {
       )
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.title = item.generateTitle()
     item.application = "com.apple.finder"
@@ -185,7 +183,6 @@ class HistoryItemDecoratorTests: XCTestCase {
       )
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.title = item.generateTitle()
     item.application = "com.apple.finder"
@@ -208,7 +205,6 @@ class HistoryItemDecoratorTests: XCTestCase {
       )
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.title = item.generateTitle()
     item.application = "com.apple.finder"

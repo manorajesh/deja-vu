@@ -60,7 +60,6 @@ class SorterTests: XCTestCase {
   ) -> HistoryItem {
     let contents = [HistoryItemContent(type: "", value: value.data(using: .utf8)!)]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.firstCopiedAt = Date(timeIntervalSinceNow: TimeInterval(firstCopiedAt))
     item.lastCopiedAt = Date(timeIntervalSinceNow: TimeInterval(lastCopiedAt))

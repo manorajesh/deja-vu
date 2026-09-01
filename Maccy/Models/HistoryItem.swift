@@ -1,11 +1,19 @@
 import AppKit
 import Defaults
+import DejaVuCore
+import Observation
 import Sauce
-import SwiftData
 import Vision
 
-@Model
-class HistoryItem {
+// Formerly a SwiftData `@Model`. Persistence now lives in DejaVuCore's encrypted archive,
+// but the shape of this type is deliberately unchanged: every view, sorter and test that
+// touches a `HistoryItem` still sees exactly the same surface.
+//
+// Three things the `@Model` macro used to provide have to be supplied by hand: observation
+// (the `@Observable` below, which the settings views bind to), identity-based equality, and
+// lazy loading of `contents`.
+@Observable
+class HistoryItem: Identifiable, Equatable, Hashable {
   static var supportedPins: Set<String> {
     // "a" reserved for select all
     // "q" reserved for quit
@@ -68,19 +76,92 @@ class HistoryItem {
   var firstCopiedAt: Date = Date.now
   var lastCopiedAt: Date = Date.now
   var numberOfCopies: Int = 1
-  var pin: String?
+  /// Setting this persists straight away.
+  ///
+  /// Pins are toggled from several places — the decorator, the settings table, a merge in
+  /// `History.add` — and routing persistence through the property means none of them can
+  /// forget. Upstream got this from SwiftData tracking the mutation.
+  var pin: String? {
+    didSet {
+      guard oldValue != pin, let archiveID else { return }
+      Storage.shared.setPin(pin, forClip: archiveID)
+    }
+  }
   var title = ""
 
-  @Relationship(deleteRule: .cascade, inverse: \HistoryItemContent.item)
-  var contents: [HistoryItemContent] = []
+  /// Row id in the archive, or nil for an item that has not been stored yet.
+  var archiveID: Int64?
 
-  @Transient private var cachedDecodedImage: NSImage?
+  /// SHA-256 of the plain text only.
+  ///
+  /// Rich representations differ between applications for identical text — Safari and
+  /// Notes produce different HTML for the same sentence — so hashing everything would make
+  /// dedupe miss. Kept on the item so that finding a duplicate is a comparison of 32 bytes
+  /// rather than a decrypt of every clip in the window.
+  var contentHash: Data?
+
+  /// Loaded on demand from the archive.
+  ///
+  /// SwiftData used to fault these in; without something equivalent, opening the popup
+  /// would decrypt every representation of every visible clip — including images — just to
+  /// draw a list of titles. The popup renders from `title` alone, so payloads stay
+  /// untouched until something actually asks for one.
+  var contents: [HistoryItemContent] {
+    get {
+      if let loadedContents { return loadedContents }
+      guard let archiveID else { return [] }
+      let fetched = ((try? Storage.shared.archive.contents(of: archiveID)) ?? [])
+        .map { HistoryItemContent(type: $0.pasteboardType, value: $0.value) }
+      for content in fetched { content.item = self }
+      loadedContents = fetched
+      return fetched
+    }
+    set {
+      for content in newValue { content.item = self }
+      loadedContents = newValue
+    }
+  }
+
+  // Written from inside `contents`' getter. If these were observed, every read would report
+  // a mutation and SwiftUI would re-render itself in a loop.
+  @ObservationIgnored private var loadedContents: [HistoryItemContent]?
+  @ObservationIgnored private var cachedDecodedImage: NSImage?
 
   init(contents: [HistoryItemContent] = []) {
-    self.firstCopiedAt = firstCopiedAt
-    self.lastCopiedAt = lastCopiedAt
     self.contents = contents
+    if let data = contents.first(where: { $0.type == NSPasteboard.PasteboardType.string.rawValue })?.value,
+       let text = String(data: data, encoding: .utf8), !text.isEmpty {
+      contentHash = ContentCipher.digest(Data(text.utf8))
+    }
   }
+
+  /// Rebuilds an item from an archive row. Contents stay unloaded.
+  init(record: ClipRecord) {
+    archiveID = record.id
+    application = record.sourceAppBundleID
+    firstCopiedAt = record.firstCopiedAt
+    lastCopiedAt = record.lastCopiedAt
+    numberOfCopies = record.copyCount
+    pin = record.pinned ? Storage.shared.pin(forClip: record.id) : nil
+    title = record.title
+    contentHash = record.contentHash
+  }
+
+  /// Drops the decrypted payloads, so a long-lived list does not pin every clip's bytes in
+  /// memory. Titles and metadata are unaffected.
+  func unloadContents() {
+    loadedContents = nil
+    clearDecodedImageCache()
+  }
+
+  /// Identity, not value: two items with the same text are still two clips.
+  /// `@Model` used to synthesise this from its persistent id.
+  @ObservationIgnored private let identity = UUID()
+  var id: UUID { identity }
+
+  static func == (lhs: HistoryItem, rhs: HistoryItem) -> Bool { lhs === rhs }
+
+  func hash(into hasher: inout Hasher) { hasher.combine(identity) }
 
   func supersedes(_ item: HistoryItem) -> Bool {
     return item.contents

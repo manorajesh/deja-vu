@@ -89,7 +89,6 @@ class HistoryItemTests: XCTestCase {
       value: "".data(using: .utf8)
     )
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = [fileURLContent, textContent, universalClipboardContent]
     item.title = item.generateTitle()
     XCTAssertEqual(item.title, "foo.bar")
@@ -106,7 +105,6 @@ class HistoryItemTests: XCTestCase {
       value: "".data(using: .utf8)
     )
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = [fileURLContent, universalClipboardContent]
     XCTAssertEqual(item.image!.tiffRepresentation, NSImage(data: try! Data(contentsOf: url))!.tiffRepresentation)
   }
@@ -122,7 +120,6 @@ class HistoryItemTests: XCTestCase {
       value: "".data(using: .utf8)
     )
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = [fileURLContent, universalClipboardContent]
     item.title = item.generateTitle()
     XCTAssertEqual(item.title, "file:///tmp/foo.bar")
@@ -133,14 +130,19 @@ class HistoryItemTests: XCTestCase {
     XCTAssertEqual(item.title, "")
   }
 
-  func testSeveralItemsCanHaveEmptyPin() {
+  func testSeveralItemsCanHaveEmptyPin() throws {
+    // Upstream this guarded against SwiftData's uniqueness handling. Pins now live outside
+    // the clip row entirely, keyed by clip id, so the assertion is that two clips can both
+    // be stored pinned with the same (empty) key.
     let item1 = historyItem("foo")
     item1.pin = ""
     let item2 = historyItem("bar")
     item2.pin = ""
-    XCTAssertNoThrow(try Storage.shared.context.save())
+    XCTAssertNoThrow(try History.shared.insertIntoStorage(item1))
+    XCTAssertNoThrow(try History.shared.insertIntoStorage(item2))
     XCTAssertEqual(item1.pin, "")
     XCTAssertEqual(item2.pin, "")
+    XCTAssertEqual(try Storage.shared.archive.pinnedClips().count, 2)
   }
 
   private func historyItem(_ value: String?) -> HistoryItem {
@@ -151,7 +153,6 @@ class HistoryItemTests: XCTestCase {
       )
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.title = item.generateTitle()
 
@@ -166,7 +167,6 @@ class HistoryItemTests: XCTestCase {
       )
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.title = item.generateTitle()
 
@@ -181,7 +181,6 @@ class HistoryItemTests: XCTestCase {
       )
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.title = item.generateTitle()
 
@@ -200,7 +199,6 @@ class HistoryItemTests: XCTestCase {
       )
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.title = item.generateTitle()
 

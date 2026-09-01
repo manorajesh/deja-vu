@@ -211,7 +211,6 @@ class ClipboardTests: XCTestCase {
       HistoryItemContent(type: fileURLType.rawValue, value: "file://foo.bar".data(using: .utf8)!)
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.application = "com.foo.bar"
     clipboard.copy(item)
@@ -239,7 +238,6 @@ class ClipboardTests: XCTestCase {
                                                   documentAttributes: [:]))
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.application = "com.foo.bar"
     clipboard.copy(item, removeFormatting: true)

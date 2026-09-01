@@ -56,12 +56,17 @@ Forked at upstream `39e0ba5` (Maccy 2.7.1).
 | `Maccy/AppDelegate.swift` | Fallback bundle ID literal. | Used when `Bundle.main.bundleIdentifier` is nil. |
 | `Maccy/Extensions/Defaults.Keys+Names.swift` | Fallback bundle ID literal. | Same. |
 | `Maccy/Extensions/NSPasteboard.PasteboardType+Types.swift` | `fromMaccy` raw value → `com.mano.dejavu`. | **Load-bearing, not cosmetic.** This marker is how the app recognises its own copies. If it stayed `org.p0deje.Maccy`, a side-by-side Maccy and déjà-vu would each treat the other's pastes as their own and stop recording them. The *symbol* name is deliberately unchanged. |
-| `Maccy/Observables/History.swift` | Logger label. Plus the archive seam (phase 1+). | See below. |
+| `Maccy/Observables/History.swift` | Logger label; every persistence call now targets the archive; `limitHistorySize` demotes instead of deleting; dedupe goes through the content hash; the item is persisted *after* the duplicate merge rather than before. | The fork's central behavioural change. Exceeding the popup's size is no longer a reason to lose a clip. |
+| `Maccy/Models/HistoryItem.swift` | No longer a SwiftData `@Model`: a plain `@Observable` class with hand-written identity equality, an `archiveID`, a `contentHash`, and lazily-loaded `contents`. | The `@Model` macro supplied observation, identity and faulting; all three had to be replaced by hand. Contents load on demand so opening the popup does not decrypt every image in the window. |
+| `Maccy/Models/HistoryItemContent.swift` | No longer a `@Model`; identity `Hashable`. | Same. |
+| `Maccy/Clipboard.swift` | Removed the macOS 14 early `insertIntoStorage` call. | **The one capture-layer edit.** It was a SwiftData workaround that ran *before* the item's title and source application were set, relying on the context to track later mutations. The archive has no such tracking, so it would have persisted a blank row. Persistence now happens once, in `History.add`, after the item is complete. Everything else in the capture layer is untouched. |
+| `Maccy/Views/ContentView.swift`, `Maccy/Observables/AppState.swift` | Dropped `.modelContainer(...)`. | No SwiftData container to inject. |
+| `Maccy/Settings/PinsSettingsPane.swift` | `@Query` replaced with a filter over the live history; selection keyed by the item's own id. | Pinned clips are always resident, so there is nothing to fetch. |
 | `Maccy/Observables/SlideoutController.swift` | Logger label. | |
 | `Maccy/Storage.swift` | Support-directory path `Maccy/` → `DejaVu/`. Replaced entirely in phase 1. | |
 | `Maccy/Views/ListHeaderView.swift` | Title literal → `Text(verbatim: "déjà-vu")`. | Not a localisation key upstream either. |
 | `Maccy/Intents/{Clear,Delete,Get,Select}.swift` | `IntentDescription` product name. | User-visible in Shortcuts. |
-| `MaccyTests/*.swift` | `@testable import Maccy` → `DejaVu`. | Follows the module rename. Mechanical; re-apply with sed after a pick. |
+| `MaccyTests/*.swift` | `@testable import Maccy` → `DejaVu`; `Storage.shared.context` calls removed; storage assertions rewritten against the archive; `testMaxSize` now asserts demotion rather than deletion. | Follows the module rename and the storage swap. |
 
 Comments citing upstream issue URLs (`github.com/p0deje/Maccy/issues/...`) are left
 untouched everywhere — they are accurate citations and touching them only creates conflicts.
@@ -73,6 +78,21 @@ untouched everywhere — they are accurate citations and touching them only crea
   for intent, then port the intent by hand.
 - Upstream changes to `Clipboard.swift` should apply cleanly: the capture layer is
   deliberately unmodified.
+
+## Known-failing upstream tests
+
+`ClipboardTests.testIgnoreApplication` and `testIgnoreAllApplicationsExcept` hard-code
+`com.apple.dt.Xcode` and `com.apple.finder` as the frontmost application, so they pass only
+when run from Xcode or on upstream's CI. Under `xcodebuild` from a terminal the frontmost
+app is the terminal, and both fail. This is inherited from upstream and unrelated to the
+fork; measured on this machine the frontmost bundle id during a test run is
+`com.mitchellh.ghostty`.
+
+## Adding new files
+
+`Maccy.xcodeproj` lists its sources explicitly — there are no file-system synchronized
+groups. A new `.swift` file that is not registered in `project.pbxproj` compiles into
+nothing and fails silently, which for a test file looks like the tests simply not running.
 
 ## Not yet done
 

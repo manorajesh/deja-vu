@@ -74,6 +74,12 @@ public struct ImageTieringResult: Sendable, Equatable {
   public var bytesBefore: Int64 = 0
   public var bytesAfter: Int64 = 0
   public var bytesSaved: Int64 { max(0, bytesBefore - bytesAfter) }
+
+  public init(clipsProcessed: Int = 0, bytesBefore: Int64 = 0, bytesAfter: Int64 = 0) {
+    self.clipsProcessed = clipsProcessed
+    self.bytesBefore = bytesBefore
+    self.bytesAfter = bytesAfter
+  }
 }
 
 /// Re-encoding, isolated from the database so it can be tested on plain bytes.

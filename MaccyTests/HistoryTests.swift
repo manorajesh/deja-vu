@@ -1,6 +1,6 @@
 import XCTest
 import Defaults
-import SwiftData
+import DejaVuCore
 @testable import DejaVu
 
 @MainActor
@@ -95,7 +95,6 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
       )
     ]
     let firstItem = HistoryItem()
-    Storage.shared.context.insert(firstItem)
     firstItem.application = "Maccy.app"
     firstItem.contents = firstContents
     firstItem.title = firstItem.generateTitle()
@@ -108,7 +107,6 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
       )
     ]
     let secondItem = HistoryItem()
-    Storage.shared.context.insert(secondItem)
     secondItem.application = "Maccy.app"
     secondItem.contents = secondContents
     secondItem.title = secondItem.generateTitle()
@@ -131,7 +129,6 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
       )
     ]
     let firstItem = HistoryItem()
-    Storage.shared.context.insert(firstItem)
     firstItem.contents = firstContents
     history.add(firstItem)
 
@@ -146,7 +143,6 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
       )
     ]
     let secondItem = HistoryItem()
-    Storage.shared.context.insert(secondItem)
     secondItem.contents = secondContents
     let second = history.add(secondItem)
 
@@ -162,7 +158,6 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
       )
     ]
     let first = HistoryItem()
-    Storage.shared.context.insert(first)
     first.application = "Xcode.app"
     first.contents = firstContents
     history.add(first)
@@ -178,7 +173,6 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
       )
     ]
     let second = HistoryItem()
-    Storage.shared.context.insert(second)
     second.application = "Maccy.app"
     second.contents = secondContents
     let secondDecorator = history.add(second)
@@ -210,8 +204,6 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
       type: NSPasteboard.PasteboardType.string.rawValue,
       value: "orphan".data(using: .utf8)
     )
-    Storage.shared.context.insert(orphan)
-    try Storage.shared.context.save()
 
     history.clear()
 
@@ -223,11 +215,6 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
     history.add(historyItem("foo"))
     let pinned = history.add(historyItem("bar"))
     pinned.togglePin()
-    Storage.shared.context.insert(HistoryItemContent(
-      type: NSPasteboard.PasteboardType.string.rawValue,
-      value: "orphan".data(using: .utf8)
-    ))
-    try Storage.shared.context.save()
 
     history.clearAll()
 
@@ -241,10 +228,21 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
       items.append(history.add(historyItem(String(index))))
     }
 
+    // The popup still shows exactly the configured number of items...
     XCTAssertEqual(history.items.count, 10)
     XCTAssertTrue(history.items.contains(items[10]))
     XCTAssertFalse(history.items.contains(items[0]))
-    try assertStorageCounts(items: 10, contents: 10)
+
+    // ...but nothing was deleted. This is the whole point of the fork: exceeding the hot
+    // window demotes a clip into the archive rather than destroying it.
+    try assertStorageCounts(items: 11, contents: 11)
+    XCTAssertEqual(try Storage.shared.archive.clipCount(tier: .hot), 10)
+    XCTAssertEqual(try Storage.shared.archive.clipCount(tier: .archived), 1)
+    // And the demoted clip is still readable.
+    let archived = try XCTUnwrap(
+      try Storage.shared.archive.recentClips(limit: 50, tier: .archived).first
+    )
+    XCTAssertEqual(archived.title, "0")
   }
 
   func testMaxSizeIgnoresPinned() {
@@ -314,20 +312,22 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
     try assertStorageCounts(items: 1, contents: 1)
   }
 
-  func testCleaningUpOrphanedContents() throws {
+  func testPruningUnreferencedBlobs() throws {
+    // The archive's equivalent of upstream's orphaned-content cleanup. Blobs are reference
+    // counted, so the only way to strand one is a delete that stopped half way; this
+    // simulates that and checks the sweeper collects it.
+    let archive = Storage.shared.archive
     let live = history.add(historyItem("live"))
-    let liveContent = live.item.contents[0]
-    for value in ["orphan-1", "orphan-2"] {
-      Storage.shared.context.insert(HistoryItemContent(
-        type: NSPasteboard.PasteboardType.string.rawValue,
-        value: value.data(using: .utf8)
-      ))
+    let payload = Data(repeating: 0x5A, count: 128 * 1024)
+    try archive.queue.write { _ = try BlobStore.retain(payload, in: $0) }
+    try archive.queue.write {
+      try $0.run("UPDATE blobs.blob_store SET refcount = 0 WHERE digest = ?;",
+                 [ContentCipher.digest(payload)])
     }
-    try Storage.shared.context.save()
 
-    XCTAssertEqual(try Storage.shared.cleanupOrphanedContents(), 2)
+    XCTAssertEqual(try Storage.shared.cleanupOrphanedContents(), 1)
     XCTAssertEqual(try Storage.shared.cleanupOrphanedContents(), 0)
-    XCTAssertEqual(live.item.contents, [liveContent])
+    XCTAssertEqual(live.item.contents.count, 1)
     try assertStorageCounts(items: 1, contents: 1)
   }
 
@@ -338,29 +338,16 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
     file: StaticString = #filePath,
     line: UInt = #line
   ) throws {
-    let context = Storage.shared.context
-    context.processPendingChanges()
-    try context.save()
-    XCTAssertEqual(
-      try context.fetchCount(FetchDescriptor<HistoryItem>()),
-      items,
-      file: file,
-      line: line
-    )
-    XCTAssertEqual(
-      try context.fetchCount(FetchDescriptor<HistoryItemContent>()),
-      contents,
-      file: file,
-      line: line
-    )
-    XCTAssertEqual(
-      try context.fetchCount(FetchDescriptor<HistoryItemContent>(
-        predicate: #Predicate { $0.item == nil }
-      )),
-      orphaned,
-      file: file,
-      line: line
-    )
+    let archive = Storage.shared.archive
+    XCTAssertEqual(try archive.clipCount(), items, "clips", file: file, line: line)
+    let contentRows = try archive.queue.read {
+      try $0.scalar("SELECT COUNT(*) FROM clip_contents;").intValue ?? -1
+    }
+    XCTAssertEqual(Int(contentRows), contents, "representations", file: file, line: line)
+    let unreferenced = try archive.queue.read {
+      try $0.scalar("SELECT COUNT(*) FROM blobs.blob_store WHERE refcount <= 0;").intValue ?? -1
+    }
+    XCTAssertEqual(Int(unreferenced), orphaned, "unreferenced blobs", file: file, line: line)
   }
 
   private func historyItem(_ value: String, persisted: Bool = true) -> HistoryItem {
@@ -372,7 +359,6 @@ class HistoryTests: XCTestCase { // swiftlint:disable:this type_body_length
     ]
     let item = HistoryItem()
     if persisted {
-      Storage.shared.context.insert(item)
     }
     item.contents = contents
     item.numberOfCopies = 1

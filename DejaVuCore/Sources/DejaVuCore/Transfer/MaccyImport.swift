@@ -81,6 +81,12 @@ public struct MaccyImportResult: Sendable, Equatable {
   public var imported: Int = 0
   public var skippedDuplicates: Int = 0
   public var failed: Int = 0
+
+  public init(imported: Int = 0, skippedDuplicates: Int = 0, failed: Int = 0) {
+    self.imported = imported
+    self.skippedDuplicates = skippedDuplicates
+    self.failed = failed
+  }
 }
 
 /// Reads Maccy's Core Data store directly.

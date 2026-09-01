@@ -7,6 +7,7 @@
 	objects = {
 
 /* Begin PBXBuildFile section */
+		DE1A0003000000000000DE03 /* DejaVuCore in Frameworks */ = {isa = PBXBuildFile; productRef = DE1A0002000000000000DE02 /* DejaVuCore */; };
 		0ABDD5122BB47F1E0054963B /* NSWorkspace+ApplicationName.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0ABDD5112BB47F1E0054963B /* NSWorkspace+ApplicationName.swift */; };
 		21FFF308D9217B43FD4C393F /* VoiceOver.swift in Sources */ = {isa = PBXBuildFile; fileRef = B21DCA6C3D17E48D33D6E608 /* VoiceOver.swift */; };
 		2F0EC7792E7727E3003E2EA9 /* HeightReaderModifier.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2F0EC7782E7727E3003E2EA9 /* HeightReaderModifier.swift */; };
@@ -609,6 +610,7 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DE1A0003000000000000DE03 /* DejaVuCore in Frameworks */,
 				2F39CB042AD9A93C00B749FD /* Sparkle in Frameworks */,
 				DA009955256414E60030E697 /* KeyboardShortcuts in Frameworks */,
 				DAC0CA3E2C88E7A4003BF498 /* Fuse in Frameworks */,
@@ -942,6 +944,7 @@
 			);
 			name = DejaVu;
 			packageProductDependencies = (
+				DE1A0002000000000000DE02 /* DejaVuCore */,
 				DA5154D72564102900C01004 /* Sauce */,
 				DA009946256414800030E697 /* SwiftHEXColors */,
 				DA009954256414E60030E697 /* KeyboardShortcuts */,
@@ -1028,6 +1031,7 @@
 			);
 			mainGroup = DAEE383A1E3DBEB100DD2966;
 			packageReferences = (
+				DE1A0001000000000000DE01 /* XCLocalSwiftPackageReference "DejaVuCore" */,
 				DA5154D62564102900C01004 /* XCRemoteSwiftPackageReference "Sauce" */,
 				DA009945256414800030E697 /* XCRemoteSwiftPackageReference "SwiftHEXColors" */,
 				DA009953256414E60030E697 /* XCRemoteSwiftPackageReference "KeyboardShortcuts" */,
@@ -1903,6 +1907,13 @@
 		};
 /* End XCConfigurationList section */
 
+/* Begin XCLocalSwiftPackageReference section */
+		DE1A0001000000000000DE01 /* XCLocalSwiftPackageReference "DejaVuCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = DejaVuCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
 /* Begin XCRemoteSwiftPackageReference section */
 		2F12271C2E5C932200A1592A /* XCRemoteSwiftPackageReference "swift-log" */ = {
 			isa = XCRemoteSwiftPackageReference;
@@ -1979,6 +1990,11 @@
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
+		DE1A0002000000000000DE02 /* DejaVuCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = DE1A0001000000000000DE01 /* XCLocalSwiftPackageReference "DejaVuCore" */;
+			productName = DejaVuCore;
+		};
 		2F12271D2E5C932200A1592A /* Logging */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 2F12271C2E5C932200A1592A /* XCRemoteSwiftPackageReference "swift-log" */;

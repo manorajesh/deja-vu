@@ -219,11 +219,10 @@ class Clipboard {
 
     let historyItem = HistoryItem(contents: contents)
 
-    if #unavailable(macOS 15.0) {
-      // On macOS 14 the history item needs to be inserted into storage directly after creating it.
-      try? History.shared.insertIntoStorage(historyItem)
-    }
-
+    // Upstream inserted the item into SwiftData here on macOS 14, before its title and
+    // source application were set, relying on the context tracking later mutations.
+    // The archive has no such tracking, so persistence happens once, in History.add(),
+    // after the item is complete.
     historyItem.application = sourceApp?.bundleIdentifier
     historyItem.title = historyItem.generateTitle()
 

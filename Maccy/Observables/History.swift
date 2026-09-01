@@ -1,12 +1,12 @@
 // swiftlint:disable file_length
 import AppKit.NSRunningApplication
 import Defaults
+import DejaVuCore
 import Foundation
 import Logging
 import Observation
 import Sauce
 import Settings
-import SwiftData
 
 @Observable
 class History: ItemsContainer { // swiftlint:disable:this type_body_length
@@ -103,12 +103,20 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   func load() async throws {
-    let descriptor = FetchDescriptor<HistoryItem>()
-    let results = try Storage.shared.context.fetch(descriptor)
-    all = sorter.sort(results).map { HistoryItemDecorator($0) }
+    // Only the hot window plus pins. The archive behind it is unbounded, and the popup has
+    // no business reading it — that is what the graph view is for.
+    let storage = Storage.shared
+    var records = try storage.archive.recentClips(limit: storage.hotWindow, tier: .hot)
+    let pinned = try storage.archive.pinnedClips()
+    let seen = Set(records.map(\.id))
+    records += pinned.filter { !seen.contains($0.id) }
+
+    all = sorter.sort(records.map { HistoryItem(record: $0) }).map { HistoryItemDecorator($0) }
     items = all
 
-    limitHistorySize(to: Defaults[.size])
+    // Demote rather than delete: exceeding the hot window is no longer a reason to lose
+    // anything.
+    storage.demoteStaleClips()
 
     updateShortcuts()
     // Ensure that panel size is proper *after* loading all items.
@@ -117,32 +125,52 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
   }
 
+  /// Trims what the *popup* shows, without deleting anything.
+  ///
+  /// Upstream deleted the overflow outright — that is the behaviour this fork exists to
+  /// change. Clips past the hot window drop out of the list and are demoted into the
+  /// archive, where they stay indefinitely.
   @MainActor
   private func limitHistorySize(to maxSize: Int) {
     let unpinned = all.filter(\.isUnpinned)
-    if unpinned.count >= maxSize {
-      unpinned[maxSize...].forEach(delete)
+    guard unpinned.count > maxSize else { return }
+    for decorator in unpinned[maxSize...] {
+      cleanup(decorator)
+      decorator.item.unloadContents()
+      all.removeAll { $0 == decorator }
+      items.removeAll { $0 == decorator }
     }
+    Storage.shared.demoteStaleClips()
   }
 
   @MainActor
   func insertIntoStorage(_ item: HistoryItem) throws {
+    guard item.archiveID == nil else { return }
     logger.info("Inserting item with id '\(item.title)'")
-    Storage.shared.context.insert(item)
-    Storage.shared.context.processPendingChanges()
-    try? Storage.shared.context.save()
+
+    let contents = item.contents.compactMap { content -> ClipContent? in
+      guard let value = content.value else { return nil }
+      return ClipContent(pasteboardType: content.type, value: value)
+    }
+    guard !contents.isEmpty else { return }
+
+    item.archiveID = try Storage.shared.archive.insert(NewClip(
+      contents: contents,
+      sourceAppBundleID: item.application,
+      title: item.title,
+      firstCopiedAt: item.firstCopiedAt,
+      lastCopiedAt: item.lastCopiedAt,
+      pinned: item.pin != nil,
+      tier: .hot
+    ))
+    if let pin = item.pin, let archiveID = item.archiveID {
+      Storage.shared.setPin(pin, forClip: archiveID)
+    }
   }
 
   @discardableResult
   @MainActor
   func add(_ item: HistoryItem) -> HistoryItemDecorator {
-    if #available(macOS 15.0, *) {
-      try? History.shared.insertIntoStorage(item)
-    } else {
-      // On macOS 14 the history item needs to be inserted into storage directly after creating it.
-      // It was already inserted after creation in Clipboard.swift
-    }
-
     var removedItemIndex: Int?
     if let existingHistoryItem = findSimilarItem(item) {
       if isModified(item) == nil {
@@ -169,6 +197,11 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
         Notifier.notify(body: item.title, sound: .write)
       }
     }
+
+    // Persisted here rather than on entry, which is where upstream did it.
+    // Merging with a duplicate rewrites this item's contents, title and application, and
+    // the archive row has to record the merged result — not the state it arrived in.
+    try? insertIntoStorage(item)
 
     // Remove exceeding items. Do this after the item is added to avoid removing something
     // if a duplicate was found as then the size already stayed the same.
@@ -203,9 +236,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   @MainActor
   private func withLogging(_ msg: String, _ block: () throws -> Void) rethrows {
     func dataCounts() -> String {
-      let historyItemCount = try? Storage.shared.context.fetchCount(FetchDescriptor<HistoryItem>())
-      let historyContentCount = try? Storage.shared.context.fetchCount(FetchDescriptor<HistoryItemContent>())
-      return "HistoryItem=\(historyItemCount ?? 0) HistoryItemContent=\(historyContentCount ?? 0)"
+      let hot = (try? Storage.shared.archive.clipCount(tier: .hot)) ?? 0
+      let total = (try? Storage.shared.archive.clipCount()) ?? 0
+      return "hot=\(hot) archived=\(total - hot)"
     }
 
     logger.info("\(msg) Before: \(dataCounts())")
@@ -225,18 +258,8 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       sessionLog.removeValues { $0.pin == nil }
       items = all
 
-      try? Storage.shared.context.transaction {
-        try? Storage.shared.context.delete(
-          model: HistoryItem.self,
-          where: #Predicate { $0.pin == nil }
-        )
-        try? Storage.shared.context.delete(
-          model: HistoryItemContent.self,
-          where: #Predicate { $0.item?.pin == nil }
-        )
-      }
-      Storage.shared.context.processPendingChanges()
-      try? Storage.shared.context.save()
+      // Crypto-shredding, not a row delete: every cleared clip's content key is destroyed.
+      _ = try? Storage.shared.archive.deleteAll(includingPinned: false)
     }
 
     Clipboard.shared.clear()
@@ -257,21 +280,10 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       items = all
 
       do {
-        let context = Storage.shared.context
-        try context.transaction {
-          // Bulk deletion cannot remove children with live inverse relationships.
-          try context.delete(
-            model: HistoryItemContent.self,
-            where: #Predicate { $0.item == nil }
-          )
-          try context.delete(model: HistoryItem.self)
-          try context.delete(model: HistoryItemContent.self)
-        }
+        _ = try Storage.shared.archive.deleteAll(includingPinned: true)
       } catch {
         logger.error("Failed to clear storage: \(String(reflecting: error))")
       }
-      Storage.shared.context.processPendingChanges()
-      try? Storage.shared.context.save()
     }
 
     Clipboard.shared.clear()
@@ -288,8 +300,6 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     cleanup(item)
     withLogging("Removing history item") {
       deleteFromStorage(item.item)
-      Storage.shared.context.processPendingChanges()
-      try? Storage.shared.context.save()
     }
 
     all.removeAll { $0 == item }
@@ -304,20 +314,16 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   private func transferContents(from existingItem: HistoryItem, to newItem: HistoryItem) {
-    deleteContents(of: newItem)
     newItem.contents = existingItem.contents
     existingItem.contents = []
   }
 
   @MainActor
   private func deleteFromStorage(_ item: HistoryItem) {
-    deleteContents(of: item)
-    Storage.shared.context.delete(item)
-  }
-
-  @MainActor
-  private func deleteContents(of item: HistoryItem) {
-    item.contents.forEach(Storage.shared.context.delete)
+    guard let archiveID = item.archiveID else { return }
+    Storage.shared.forgetPin(forClip: archiveID)
+    _ = try? Storage.shared.archive.delete(clipID: archiveID)
+    item.archiveID = nil
   }
 
   @MainActor
@@ -450,7 +456,7 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   func togglePin(_ item: HistoryItemDecorator?) {
     guard let item else { return }
 
-    item.togglePin()
+    item.togglePin()  // persisted by HistoryItem.pin's didSet
 
     let sortedItems = sorter.sort(all.map(\.item))
     if let currentIndex = all.firstIndex(of: item),
@@ -470,7 +476,16 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
 
   @MainActor
   private func findSimilarItem(_ item: HistoryItem) -> HistoryItem? {
-    if let duplicate = all.first(where: { $0.item != item && $0.item.supersedes(item) }) {
+    // Hash first. Upstream compared every stored representation of every visible clip, which
+    // here would mean decrypting the entire hot window on every copy.
+    if let hash = item.contentHash,
+       let duplicate = all.first(where: { $0.item !== item && $0.item.contentHash == hash }) {
+      return duplicate.item
+    }
+
+    // Clips with no plain text — a bare image, say — still need the structural comparison.
+    if item.contentHash == nil,
+       let duplicate = all.first(where: { $0.item !== item && $0.item.supersedes(item) }) {
       return duplicate.item
     }
 

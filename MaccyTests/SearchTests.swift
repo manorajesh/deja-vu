@@ -255,7 +255,6 @@ class SearchTests: XCTestCase {
       )
     ]
     let item = HistoryItem()
-    Storage.shared.context.insert(item)
     item.contents = contents
     item.title = item.generateTitle()
 

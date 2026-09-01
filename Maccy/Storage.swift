@@ -1,78 +1,139 @@
+import Defaults
+import DejaVuCore
 import Foundation
-import SwiftData
 
-@MainActor
-class Storage {
+/// The app's handle on the encrypted archive.
+///
+/// Formerly a SwiftData `ModelContainer`. SwiftData is gone because it cannot be encrypted —
+/// there is no hook to swap SQLite's pager — and because it offers no FTS5, no aggregates,
+/// and no way to do vector arithmetic inside a `#Predicate`. All three are load-bearing here.
+///
+/// The type keeps its upstream name and shape so the rest of the app barely notices.
+///
+/// Unlike upstream's `@MainActor` container this is reachable from any thread: `ArchiveStore`
+/// serialises its own access, and the capture path, the embedding actor and the maintenance
+/// job all need to reach it. Only the pin table is mutable state here, and it takes a lock.
+final class Storage: @unchecked Sendable {
   static let shared = Storage()
 
-  var container: ModelContainer
-  var context: ModelContext { container.mainContext }
-  var size: String {
-    guard let size = try? url.resourceValues(forKeys: [.fileSizeKey]).allValues.first?.value as? Int64, size > 1 else {
-      return ""
-    }
+  let archive: ArchiveStore
 
-    return ByteCountFormatter().string(fromByteCount: size)
+  /// How many clips the popup keeps. Everything older is demoted to the archive rather than
+  /// deleted — which is the entire point of the fork.
+  var hotWindow: Int { max(Defaults[.size], 1) }
+
+  var size: String {
+    let bytes = archive.onDiskByteCount
+    guard bytes > 1 else { return "" }
+    return ByteCountFormatter().string(fromByteCount: bytes)
   }
 
-  private let url = URL.applicationSupportDirectory.appending(path: "DejaVu/Storage.sqlite")
+  /// Pins are a UI concern that upstream stores per item; the archive stores only whether a
+  /// clip is pinned, so the assigned key lives alongside it here.
+  private var pinsByClip: [Int64: String] = [:]
+  private let pinsLock = NSLock()
+
+  private static var directory: URL {
+    URL.applicationSupportDirectory.appending(path: "DejaVu")
+  }
 
   init() {
-    var config = ModelConfiguration(url: url)
+    var directory = Self.directory
+    var keyStore: ArchiveKeyStore = KeychainKeyStore()
 
     #if DEBUG
     if AppDelegate.isTesting {
-      config = ModelConfiguration(isStoredInMemoryOnly: true)
+      // Tests get a throwaway archive and an in-memory key: an unsigned test binary has no
+      // usable Keychain, and tests must never touch the user's real history.
+      directory = URL(fileURLWithPath: NSTemporaryDirectory())
+        .appendingPathComponent("dejavu-uitests-\(UUID().uuidString)")
+      keyStore = InMemoryKeyStore()
     }
     #endif
 
     do {
-      container = try ModelContainer(for: HistoryItem.self, configurations: config)
-    } catch let error {
-      fatalError("Cannot load database: \(error.localizedDescription).")
+      archive = try ArchiveStore(directory: directory, keyStore: keyStore)
+    } catch {
+      fatalError("Cannot open the archive: \(error).")
+    }
+    loadPins()
+  }
+
+  // MARK: - Pins
+
+  private var pinsDefaultsKey: String { "pinAssignments" }
+
+  private func loadPins() {
+    pinsLock.lock(); defer { pinsLock.unlock() }
+    guard let stored = UserDefaults.standard.dictionary(forKey: pinsDefaultsKey) as? [String: String] else {
+      return
+    }
+    pinsByClip = stored.reduce(into: [:]) { result, entry in
+      if let id = Int64(entry.key) { result[id] = entry.value }
     }
   }
 
-  func cleanupOrphanedContents() throws -> Int {
-    let descriptor = FetchDescriptor<HistoryItemContent>(
-      predicate: #Predicate { $0.item == nil }
-    )
-    let count = try context.fetchCount(descriptor)
-    guard count > 0 else {
-      return 0
+  private func savePins() {
+    // Callers already hold `pinsLock`.
+    let stored = pinsByClip.reduce(into: [String: String]()) { result, entry in
+      result[String(entry.key)] = entry.value
     }
+    UserDefaults.standard.set(stored, forKey: pinsDefaultsKey)
+  }
 
-    try context.delete(
-      model: HistoryItemContent.self,
-      where: #Predicate { $0.item == nil }
-    )
-    context.processPendingChanges()
-    try context.save()
+  func pin(forClip clipID: Int64) -> String? {
+    pinsLock.lock(); defer { pinsLock.unlock() }
+    return pinsByClip[clipID]
+  }
 
-    return count
+  func setPin(_ pin: String?, forClip clipID: Int64) {
+    pinsLock.lock()
+    pinsByClip[clipID] = pin
+    savePins()
+    pinsLock.unlock()
+    try? archive.setPinned(pin != nil, clipID: clipID)
+  }
+
+  func forgetPin(forClip clipID: Int64) {
+    pinsLock.lock(); defer { pinsLock.unlock() }
+    guard pinsByClip.removeValue(forKey: clipID) != nil else { return }
+    savePins()
+  }
+
+  // MARK: - Maintenance
+
+  /// Sweeps blobs that an interrupted delete left with no clip referencing them.
+  ///
+  /// Replaces upstream's orphaned-`HistoryItemContent` cleanup: reference counting handles
+  /// the normal path, and this is the safety net for a crash between two statements.
+  func cleanupOrphanedContents() throws -> Int {
+    try archive.pruneOrphanedBlobs()
   }
 
   // Titles stored before the sanitization in `HistoryItem.generateTitle()` may
-  // contain scalars that hang CoreText on macOS 26. Such an item makes Maccy
+  // contain scalars that hang CoreText on macOS 26. Such an item makes the app
   // spin at 100% CPU on every launch without ever drawing its window, so the
   // store has to be healed before the history is first rendered.
   // See https://github.com/p0deje/Maccy/issues/1520.
   func sanitizeTitles() throws -> Int {
-    let items = try context.fetch(FetchDescriptor<HistoryItem>())
-    var count = 0
-
-    for item in items where item.title.containsScalarsUnsafeForTitleLayout {
-      item.title = item.title.removingScalarsUnsafeForTitleLayout()
-      count += 1
+    var repaired = 0
+    let rows = try archive.queue.read { db in
+      try db.query("SELECT id, title FROM clips WHERE title != '';")
     }
-
-    guard count > 0 else {
-      return 0
+    for row in rows {
+      guard let id = row.int("id"), let title = row.string("title"),
+            title.containsScalarsUnsafeForTitleLayout else {
+        continue
+      }
+      try archive.setTitle(title.removingScalarsUnsafeForTitleLayout(), clipID: id)
+      repaired += 1
     }
+    return repaired
+  }
 
-    context.processPendingChanges()
-    try context.save()
-
-    return count
+  /// Moves everything past the hot window into the archive, normalising on the way.
+  @discardableResult
+  func demoteStaleClips() -> NormalizationResult {
+    (try? archive.demoteToArchive(keepingHot: hotWindow)) ?? NormalizationResult()
   }
 }

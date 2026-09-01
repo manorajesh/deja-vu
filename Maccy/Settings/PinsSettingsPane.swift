@@ -1,4 +1,3 @@
-import SwiftData
 import SwiftUI
 
 struct PinPickerView: View {
@@ -116,13 +115,18 @@ struct PinValueView: View {
 
 struct PinsSettingsPane: View {
   @Environment(AppState.self) private var appState
-  @Environment(\.modelContext) private var modelContext
 
-  @Query(filter: #Predicate<HistoryItem> { $0.pin != nil }, sort: \.firstCopiedAt)
-  private var items: [HistoryItem]
+  // Sourced from the live history rather than a SwiftData @Query. Pinned clips are always
+  // resident — that is what pinning means — so there is nothing to fetch.
+  private var items: [HistoryItem] {
+    appState.history.all
+      .filter(\.isPinned)
+      .map(\.item)
+      .sorted { $0.firstCopiedAt < $1.firstCopiedAt }
+  }
 
   @State private var availablePins: [String] = []
-  @State private var selection: PersistentIdentifier?
+  @State private var selection: UUID?
 
   var body: some View {
     VStack(alignment: .leading) {
@@ -148,7 +152,7 @@ struct PinsSettingsPane: View {
       }
       .onDeleteCommand {
         guard let selection,
-              let item = appState.history.items.first(where: { $0.item.id == selection }) else {
+              let item = appState.history.all.first(where: { $0.item.id == selection }) else {
           return
         }
 
@@ -165,7 +169,6 @@ struct PinsSettingsPane: View {
 }
 
 #Preview {
-  return PinsSettingsPane()
+  PinsSettingsPane()
     .environment(\.locale, .init(identifier: "en"))
-    .modelContainer(Storage.shared.container)
 }

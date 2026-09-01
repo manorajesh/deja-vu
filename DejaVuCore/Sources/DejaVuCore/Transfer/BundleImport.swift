@@ -4,6 +4,12 @@ public struct BundleImportResult: Sendable, Equatable {
   public var imported: Int = 0
   public var skipped: Int = 0
   public var failed: Int = 0
+
+  public init(imported: Int = 0, skipped: Int = 0, failed: Int = 0) {
+    self.imported = imported
+    self.skipped = skipped
+    self.failed = failed
+  }
 }
 
 /// Reads an export bundle back in.

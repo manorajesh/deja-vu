@@ -5,6 +5,12 @@ public struct NormalizationResult: Sendable, Equatable {
   public var clipsDemoted: Int = 0
   public var representationsDropped: Int = 0
   public var bytesReclaimed: Int64 = 0
+
+  public init(clipsDemoted: Int = 0, representationsDropped: Int = 0, bytesReclaimed: Int64 = 0) {
+    self.clipsDemoted = clipsDemoted
+    self.representationsDropped = representationsDropped
+    self.bytesReclaimed = bytesReclaimed
+  }
 }
 
 public extension ArchiveStore {

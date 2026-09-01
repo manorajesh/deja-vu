@@ -156,7 +156,6 @@ class AppState: Sendable {
           ) {
             PinsSettingsPane()
               .environment(self)
-              .modelContainer(Storage.shared.container)
               .frame(minWidth: minimumWidth)
           },
           Settings.Pane(
