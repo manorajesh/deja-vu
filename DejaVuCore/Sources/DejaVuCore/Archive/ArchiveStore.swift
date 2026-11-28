@@ -206,6 +206,62 @@ public final class ArchiveStore: @unchecked Sendable {
     }
   }
 
+  /// Brings an existing clip back to the hot tier as a fresh copy, keeping its identity.
+  ///
+  /// Re-copying something is the strongest signal there is that it matters, and deleting
+  /// the old row to insert a new one would throw away exactly what makes the archive worth
+  /// having: its embedding, its place on the map, its first-copied date. So the row stays,
+  /// and only what the new copy actually changes is written. When `contents` is given the
+  /// representations are replaced (the plain text is identical by construction, so the
+  /// embedding stays valid); when nil the stored ones are kept.
+  @discardableResult
+  public func recopy(
+    clipID: Int64,
+    at date: Date,
+    sourceAppBundleID: String?,
+    title: String?,
+    contents: [ClipContent]? = nil
+  ) throws -> ClipRecord? {
+    try queue.write { db in
+      guard let key = try db.scalar("SELECT content_key FROM clips WHERE id = ?;", [clipID]).dataValue else {
+        return nil
+      }
+      try db.run(
+        """
+        UPDATE clips SET
+          copy_count = copy_count + 1,
+          last_copied_at = ?,
+          tier = ?,
+          source_app_bundle_id = COALESCE(?, source_app_bundle_id),
+          title = CASE WHEN ? IS NULL OR ? = '' THEN title ELSE ? END
+        WHERE id = ?;
+        """,
+        [date, ClipTier.hot.rawValue, sourceAppBundleID, title, title, title, clipID]
+      )
+      if let contents, !contents.isEmpty {
+        let blobDigests = try db.query(
+          "SELECT value_ref FROM clip_contents WHERE clip_id = ? AND storage = ?;",
+          [clipID, ContentStorage.blob.rawValue]
+        ).compactMap { $0.data("value_ref") }
+        try db.run("DELETE FROM clip_contents WHERE clip_id = ?;", [clipID])
+        // Retain the new references before releasing the old ones, so a blob shared by
+        // both is never momentarily unreferenced and shredded.
+        for content in contents {
+          try writeContent(content, clipID: clipID, contentKey: key, in: db)
+        }
+        for digest in blobDigests {
+          try BlobStore.release(digest, in: db)
+        }
+        // New representations may include an image the old copy lacked.
+        try db.run(
+          "UPDATE clips SET image_tier = 0, tiered_at = NULL, visual_state = 0 WHERE id = ?;",
+          [clipID]
+        )
+      }
+      return try db.queryOne("SELECT * FROM clips WHERE id = ?;", [clipID]).map(ClipRecord.init(row:))
+    }
+  }
+
   public func setPinned(_ pinned: Bool, clipID: Int64) throws {
     try queue.write { try $0.run("UPDATE clips SET pinned = ? WHERE id = ?;", [pinned, clipID]) }
   }

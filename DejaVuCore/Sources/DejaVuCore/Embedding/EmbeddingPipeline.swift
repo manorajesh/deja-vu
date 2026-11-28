@@ -91,7 +91,18 @@ public actor EmbeddingPipeline {
     do {
       let vectors = try embedder.embedDocuments(toEmbed.map(\.text))
       for (index, candidate) in toEmbed.enumerated() {
-        guard index < vectors.count else { break }
+        guard index < vectors.count, !vectors[index].isEmpty else {
+          // The model could not represent this one text. It still reaches the map through
+          // the clips copied around it, like a structured token.
+          try store.setEmbedState(
+            .failed,
+            textClass: candidate.textClass,
+            simhash: candidate.simhash,
+            clipID: candidate.clipID
+          )
+          result.failed += 1
+          continue
+        }
         let raw = vectors[index]
         let quantized = Quantizer.quantize(raw)
         try store.storeVector(ClipVector(

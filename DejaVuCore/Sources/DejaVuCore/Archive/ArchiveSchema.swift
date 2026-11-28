@@ -179,6 +179,14 @@ public enum ArchiveSchema {
       }
     }
 
+    migrator.register("009-visual-state") { db in
+      // Image vectors are a second, independent pass: a screenshot gets its text vector
+      // from OCR and its visual vector from its pixels, and neither should wait on the
+      // other. 0 = pending, 1 = embedded, 2 = no image, 3 = failed.
+      try db.execute("ALTER TABLE clips ADD COLUMN visual_state INTEGER NOT NULL DEFAULT 0;")
+      try db.execute("CREATE INDEX clips_visual_pending ON clips (id) WHERE visual_state = 0;")
+    }
+
     return migrator
   }
 }

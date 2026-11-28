@@ -73,7 +73,7 @@ final class GraphModel {
   private let store: ArchiveStore
   private let embedder: any TextEmbedder
 
-  init(store: ArchiveStore = Storage.shared.archive, embedder: any TextEmbedder = HashingEmbedder()) {
+  init(store: ArchiveStore = Storage.shared.archive, embedder: any TextEmbedder = Embedders.text) {
     self.store = store
     self.embedder = embedder
   }

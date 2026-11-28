@@ -23,12 +23,18 @@ public protocol TextEmbedder: Sendable {
   /// silently compared against fresh ones.
   var modelVersion: String { get }
   var dimensions: Int { get }
+  /// Below this cosine, two clips are not related enough for a graph edge or a search
+  /// highlight. It belongs to the model: each one spreads unrelated text differently.
+  var similarityFloor: Float { get }
   /// Embeds a batch of already-prefixed texts. Results are unit-normalised, so a dot
-  /// product is a cosine similarity.
+  /// product is a cosine similarity. An empty vector means that one text could not be
+  /// embedded; the rest of the batch is still good.
   func embed(_ texts: [String]) throws -> [[Float]]
 }
 
 public extension TextEmbedder {
+  var similarityFloor: Float { KNN.defaultSimilarityFloor }
+
   func embedDocuments(_ texts: [String]) throws -> [[Float]] {
     try embed(texts.map { EmbeddingPrefix.document + $0 })
   }
@@ -40,7 +46,8 @@ public extension TextEmbedder {
 
 /// A deterministic, offline, dependency-free embedder built on random indexing.
 ///
-/// **This is a placeholder for a real sentence embedder, and is honest about it.** It
+/// **The fallback, not the default.** `AppleSentenceEmbedder` is what the app runs; this
+/// remains for machines without the sentence model and for tests that need determinism. It
 /// captures lexical overlap — texts sharing words and word pairs land near each other —
 /// which is enough to exercise the whole pipeline end to end and to validate whether the
 /// spatial metaphor is worth anything, but it does not capture meaning. "cat" and "feline"

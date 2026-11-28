@@ -124,3 +124,40 @@ public extension ArchiveStore {
     }
   }
 }
+
+public extension ArchiveStore {
+  /// Every clip that has a vector of any kind.
+  func vectoredClipIDs() throws -> Set<Int64> {
+    try queue.read { db in
+      Set(try db.query("SELECT DISTINCT clip_id FROM clip_vectors;").compactMap { $0.int("clip_id") })
+    }
+  }
+
+  /// Clips that are settled — embedded, skipped or failed — but not on the map yet.
+  ///
+  /// Pending clips are left out: they will have a vector shortly, and placing them by time
+  /// first would only move them twice.
+  func unplacedClipIDs(limit: Int) throws -> [Int64] {
+    try queue.read { db in
+      try db.query(
+        """
+        SELECT c.id AS id FROM clips c
+        LEFT JOIN clip_layout l ON l.clip_id = c.id
+        WHERE l.clip_id IS NULL AND c.embed_state != ? AND c.visual_state != ?
+        ORDER BY c.last_copied_at DESC
+        LIMIT ?;
+        """,
+        [EmbedState.pending.rawValue, VisualState.pending.rawValue, limit]
+      ).compactMap { $0.int("id") }
+    }
+  }
+
+  /// Forgets every position, so the next relayout anneals from scratch.
+  ///
+  /// Only for a change of embedding model: positions learned in one vector space are a
+  /// misleading starting point in another, and refining them would preserve structure that
+  /// no longer exists.
+  func resetLayout() throws {
+    try queue.write { try $0.run("DELETE FROM clip_layout;") }
+  }
+}

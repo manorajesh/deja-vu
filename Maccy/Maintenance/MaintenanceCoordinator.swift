@@ -1,16 +1,31 @@
 import Defaults
 import DejaVuCore
 import Foundation
-import Logging
 import IOKit.ps
+import Logging
+
+extension Notification.Name {
+  /// Posted on the main thread whenever clips gain or change positions on the map.
+  static let archiveLayoutChanged = Notification.Name("com.mano.dejavu.archiveLayoutChanged")
+}
+
+/// The embedders the whole app shares. One instance each: the sentence model is not free
+/// to load, and the graph's search box must embed queries in exactly the space the
+/// pipeline embedded the archive in.
+enum Embedders {
+  static let text: any TextEmbedder = AppleSentenceEmbedder.best()
+  static let image: any ImageEmbedder = VisionFeaturePrintEmbedder()
+}
 
 /// Runs the expensive background work: embedding, graph layout, image tiering, and the
 /// page-level hygiene that follows deletions.
 ///
-/// Everything here is deferrable by design. None of it may ever run on the capture path —
-/// deciding what to normalise or embed while the user is waiting for a paste is exactly the
-/// mistake this architecture exists to avoid — and none of it should run while the machine
-/// is on battery, because re-encoding a year of screenshots is not worth someone's flight.
+/// Scheduling lives on the main actor; the work itself never does. Every pass runs in a
+/// detached utility-priority task, because a relayout of a few thousand clips takes long
+/// enough to drop frames, and the popup must never stutter for the sake of the map.
+///
+/// None of it may ever run on the capture path, and the expensive parts — relayout,
+/// re-encoding images — wait for mains power.
 @MainActor
 final class MaintenanceCoordinator {
   static let shared = MaintenanceCoordinator()
@@ -18,15 +33,17 @@ final class MaintenanceCoordinator {
   private let logger = Logger(label: "com.mano.dejavu.maintenance")
   private var timer: Timer?
   private var isRunning = false
-  private var pipeline: EmbeddingPipeline?
+  private var rerunRequested = false
+  private var pendingKick: Task<Void, Never>?
 
-  /// Frequent enough that a new clip is placed on the map within a couple of minutes,
-  /// rare enough to be invisible.
+  /// The heartbeat. New copies do not wait for it — see `clipAdded()`.
   private let interval: TimeInterval = 120
-  /// The full relayout is far more expensive than a batch of embeddings, so it runs on its
-  /// own much slower schedule.
   private let relayoutInterval: TimeInterval = 3_600
   private var lastRelayout: Date = .distantPast
+  /// Set when the map has to be rebuilt from scratch (a model change), or when enough clips
+  /// have been placed incrementally that the layout deserves a proper settle.
+  private var needsRelayout = false
+  private var placedSinceRelayout = 0
   private var lastTiering: Date = .distantPast
   private let tieringInterval: TimeInterval = 6 * 3_600
 
@@ -35,9 +52,12 @@ final class MaintenanceCoordinator {
   func start() {
     guard timer == nil else { return }
     timer = Timer.scheduledTimer(withTimeInterval: interval, repeats: true) { [weak self] _ in
-      Task { @MainActor in await self?.runIfIdle() }
+      Task { @MainActor in await self?.run() }
     }
-    Task { @MainActor in await runIfIdle() }
+    Task { @MainActor in
+      await invalidateStaleVectors()
+      await run()
+    }
   }
 
   func stop() {
@@ -45,9 +65,20 @@ final class MaintenanceCoordinator {
     timer = nil
   }
 
+  /// A new clip was captured. Puts it on the map within a few seconds instead of at the
+  /// next heartbeat, debounced so a burst of copies costs one pass.
+  func clipAdded() {
+    pendingKick?.cancel()
+    pendingKick = Task { @MainActor [weak self] in
+      try? await Task.sleep(for: .seconds(3))
+      guard !Task.isCancelled else { return }
+      await self?.run()
+    }
+  }
+
   /// True when the machine is on mains power. Battery state is the closest thing to an
   /// "is it acceptable to spend energy" signal that does not require guessing at user intent.
-  static var isOnPower: Bool {
+  nonisolated static var isOnPower: Bool {
     guard let snapshot = IOPSCopyPowerSourcesInfo()?.takeRetainedValue(),
           let sources = IOPSCopyPowerSourcesList(snapshot)?.takeRetainedValue() as? [CFTypeRef] else {
       return true
@@ -62,96 +93,149 @@ final class MaintenanceCoordinator {
     return true
   }
 
-  private func runIfIdle() async {
-    guard !isRunning else { return }
-    isRunning = true
-    defer { isRunning = false }
+  /// Vectors from a different model are not comparable with new ones, and positions
+  /// learned in the old space would only preserve structure that no longer exists.
+  private func invalidateStaleVectors() async {
+    let store = store
+    let textModel = Embedders.text.modelVersion
+    let imageModel = Embedders.image.modelVersion
+    let invalidated = await Task.detached(priority: .utility) { () -> Int in
+      let text = (try? store.invalidateEmbeddings(notMatching: textModel)) ?? 0
+      let visual = (try? store.invalidateVisualEmbeddings(notMatching: imageModel)) ?? 0
+      if text > 0 { try? store.resetLayout() }
+      return text + visual
+    }.value
+    if invalidated > 0 {
+      logger.info("Embedding model changed; re-embedding \(invalidated) vectors and rebuilding the map")
+      needsRelayout = true
+    }
+  }
 
-    // Embedding is cheap enough per batch to run on battery; everything below is not.
-    await runEmbedding()
+  private func run() async {
+    guard !isRunning else {
+      rerunRequested = true
+      return
+    }
+    isRunning = true
+    defer {
+      isRunning = false
+      if rerunRequested {
+        rerunRequested = false
+        Task { @MainActor in await run() }
+      }
+    }
+
+    let placed = await embedAndPlace()
+    placedSinceRelayout += placed
+    if placed > 0 {
+      NotificationCenter.default.post(name: .archiveLayoutChanged, object: nil)
+    }
 
     guard Self.isOnPower else { return }
-
-    await runLayoutIfDue()
-    await runTieringIfDue()
+    await relayoutIfDue()
+    await tierIfDue()
   }
 
-  private func runEmbedding() async {
-    let pipeline = pipeline ?? EmbeddingPipeline(store: store, embedder: HashingEmbedder())
-    self.pipeline = pipeline
-    do {
-      let pending = try store.pendingEmbeddingCount()
-      guard pending > 0 else { return }
-      // A few batches per tick: enough to keep up with ordinary copying, small enough that
-      // a large backfill spreads over many ticks instead of pinning a core.
-      var batches = 0
-      let result = try await pipeline.drain(shouldContinue: {
-        defer { batches += 1 }
-        return batches < 4
-      })
-      if result.processed > 0 {
-        logger.info("""
-          Embedded \(result.embedded), reused \(result.reusedFromNeighbour), \
-          skipped \(result.skippedStructured) structured
-          """)
+  /// Embeds what is pending and puts it on the map. Returns how many clips were placed.
+  private func embedAndPlace() async -> Int {
+    let store = store
+    let logger = logger
+    let floor = Embedders.text.similarityFloor
+    let imageFloor = Embedders.image.similarityFloor
+    return await Task.detached(priority: .utility) { () -> Int in
+      do {
+        // A time budget rather than a batch count: the sentence model is fast enough that
+        // a few hundred clips fit comfortably, and an imported backlog drains in a handful
+        // of passes instead of hundreds of two-minute ticks.
+        let deadline = Date().addingTimeInterval(4)
+        let pipeline = EmbeddingPipeline(store: store, embedder: Embedders.text)
+        let result = try await pipeline.drain(shouldContinue: { Date() < deadline })
+        var visual = VisualBatchResult()
+        while Date() < deadline {
+          let batch = try store.processVisualBatch(embedder: Embedders.image)
+          visual.embedded += batch.embedded
+          visual.failed += batch.failed
+          if batch.processed == 0 { break }
+        }
+        if result.processed > 0 || visual.embedded > 0 {
+          logger.info("""
+            Embedded \(result.embedded) texts (\(result.reusedFromNeighbour) reused, \
+            \(result.skippedStructured) structured, \(result.failed) failed), \(visual.embedded) images
+            """)
+        }
+
+        let builder = GraphBuilder(store: store, similarityFloor: floor, visualFloor: imageFloor)
+        var placed = 0
+        for clipID in try store.unplacedClipIDs(limit: 256) where Date() < deadline.addingTimeInterval(4) {
+          if try builder.placeNewClip(clipID) != nil { placed += 1 }
+        }
+        return placed
+      } catch {
+        logger.error("Embedding pass failed: \(String(reflecting: error))")
+        return 0
       }
-      await placeNewlyEmbedded()
-    } catch {
-      logger.error("Embedding pass failed: \(String(reflecting: error))")
-    }
+    }.value
   }
 
-  /// Puts freshly embedded clips on the map without moving anything already there.
-  private func placeNewlyEmbedded() async {
-    let builder = GraphBuilder(store: store)
-    do {
-      let unplaced = try store.queue.read { db in
-        try db.query("""
-          SELECT v.clip_id AS clip_id FROM clip_vectors v
-          LEFT JOIN clip_layout l ON l.clip_id = v.clip_id
-          WHERE l.clip_id IS NULL LIMIT 64;
-          """).compactMap { $0.int("clip_id") }
-      }
-      for clipID in unplaced {
-        _ = try builder.placeNewClip(clipID)
-      }
-      if !unplaced.isEmpty {
-        logger.info("Placed \(unplaced.count) newly embedded clips on the map")
-      }
-    } catch {
-      logger.error("Placing new clips failed: \(String(reflecting: error))")
-    }
-  }
+  private func relayoutIfDue() async {
+    let elapsed = Date().timeIntervalSince(lastRelayout)
+    let due = needsRelayout
+      || (placedSinceRelayout > 0 && elapsed >= relayoutInterval)
+      || (placedSinceRelayout >= 50 && elapsed >= 60)
+    guard due else { return }
 
-  private func runLayoutIfDue() async {
-    guard Date().timeIntervalSince(lastRelayout) >= relayoutInterval else { return }
+    let store = store
+    let logger = logger
+    let floor = Embedders.text.similarityFloor
+    let imageFloor = Embedders.image.similarityFloor
+    // Do not lay out a half-embedded archive from scratch; the map would only be thrown
+    // away again once the backlog finishes.
+    let backlog = await Task.detached(priority: .utility) {
+      (try? store.pendingEmbeddingCount()) ?? 0
+    }.value
+    guard backlog == 0 else { return }
+
     lastRelayout = Date()
-    do {
-      let result = try GraphBuilder(store: store).rebuild()
-      logger.info("Relayout: \(result.nodes) nodes, \(result.edges) edges, mean drift \(result.meanDrift)")
-    } catch {
-      logger.error("Relayout failed: \(String(reflecting: error))")
+    needsRelayout = false
+    placedSinceRelayout = 0
+    let succeeded = await Task.detached(priority: .utility) { () -> Bool in
+      do {
+        let result = try GraphBuilder(store: store, similarityFloor: floor, visualFloor: imageFloor).rebuild()
+        logger.info("Relayout: \(result.nodes) nodes, \(result.edges) edges, mean drift \(result.meanDrift)")
+        return true
+      } catch {
+        logger.error("Relayout failed: \(String(reflecting: error))")
+        return false
+      }
+    }.value
+    if succeeded {
+      NotificationCenter.default.post(name: .archiveLayoutChanged, object: nil)
     }
   }
 
-  private func runTieringIfDue() async {
+  private func tierIfDue() async {
     guard Date().timeIntervalSince(lastTiering) >= tieringInterval else { return }
     lastTiering = Date()
-    do {
-      Storage.shared.demoteStaleClips()
-      // Re-encoding is irreversible, so it only ever runs once the user has seen and
-      // accepted the preview.
-      if Defaults[.imageTieringEnabled] {
-        let plan = try store.planImageTiering(limit: 200)
-        if !plan.isEmpty {
-          let result = try store.applyImageTiering(plan, shouldContinue: { Self.isOnPower })
-          logger.info("Image tiering reclaimed \(result.bytesSaved) bytes across \(result.clipsProcessed) clips")
+    let store = store
+    let logger = logger
+    let tieringEnabled = Defaults[.imageTieringEnabled]
+    await Task.detached(priority: .background) {
+      do {
+        Storage.shared.demoteStaleClips()
+        // Re-encoding is irreversible, so it only ever runs once the user has seen and
+        // accepted the preview.
+        if tieringEnabled {
+          let plan = try store.planImageTiering(limit: 200)
+          if !plan.isEmpty {
+            let result = try store.applyImageTiering(plan, shouldContinue: { Self.isOnPower })
+            logger.info("Image tiering reclaimed \(result.bytesSaved) bytes across \(result.clipsProcessed) clips")
+          }
         }
+        _ = try store.pruneOrphanedBlobs()
+        try store.reclaimSpace()
+      } catch {
+        logger.error("Tiering pass failed: \(String(reflecting: error))")
       }
-      _ = try store.pruneOrphanedBlobs()
-      try store.reclaimSpace()
-    } catch {
-      logger.error("Tiering pass failed: \(String(reflecting: error))")
-    }
+    }.value
   }
 }

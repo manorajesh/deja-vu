@@ -154,6 +154,25 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     }
     guard !contents.isEmpty else { return }
 
+    // The same text copied again months later is the same clip coming back, not a new one.
+    // Reviving the archived row keeps its embedding, its place on the map and its history;
+    // inserting a second row would leave two identical dots and split its copy count.
+    if let hash = item.contentHash,
+       let archived = try Storage.shared.archive.clip(matchingContentHash: hash),
+       archived.tier == .archived,
+       let revived = try Storage.shared.archive.recopy(
+         clipID: archived.id,
+         at: item.lastCopiedAt,
+         sourceAppBundleID: item.application,
+         title: item.title,
+         contents: contents
+       ) {
+      item.archiveID = revived.id
+      item.firstCopiedAt = revived.firstCopiedAt
+      item.numberOfCopies = revived.copyCount
+      return
+    }
+
     item.archiveID = try Storage.shared.archive.insert(NewClip(
       contents: contents,
       sourceAppBundleID: item.application,
@@ -172,9 +191,15 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
   @MainActor
   func add(_ item: HistoryItem) -> HistoryItemDecorator {
     var removedItemIndex: Int?
+    var reusedArchiveID: Int64?
     if let existingHistoryItem = findSimilarItem(item) {
       if isModified(item) == nil {
         transferContents(from: existingHistoryItem, to: item)
+        // The contents are the existing clip's own, so its archive row is still exactly
+        // right. Keep it — and with it the embedding and map position — instead of
+        // shredding it and writing an identical row under a new id.
+        reusedArchiveID = existingHistoryItem.archiveID
+        existingHistoryItem.archiveID = nil
       }
       item.firstCopiedAt = existingHistoryItem.firstCopiedAt
       item.numberOfCopies += existingHistoryItem.numberOfCopies
@@ -201,7 +226,18 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
     // Persisted here rather than on entry, which is where upstream did it.
     // Merging with a duplicate rewrites this item's contents, title and application, and
     // the archive row has to record the merged result — not the state it arrived in.
-    try? insertIntoStorage(item)
+    if let reusedArchiveID {
+      item.archiveID = reusedArchiveID
+      try? Storage.shared.archive.recopy(
+        clipID: reusedArchiveID,
+        at: item.lastCopiedAt,
+        sourceAppBundleID: item.application,
+        title: item.title
+      )
+    } else {
+      try? insertIntoStorage(item)
+    }
+    MaintenanceCoordinator.shared.clipAdded()
 
     // Remove exceeding items. Do this after the item is added to avoid removing something
     // if a duplicate was found as then the size already stayed the same.
