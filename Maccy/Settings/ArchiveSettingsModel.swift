@@ -82,10 +82,15 @@ final class ArchiveSettingsModel {
     guard let source = importSource else { return }
     isWorking = true
     importMessage = NSLocalizedString("ImportRunning", tableName: "ArchiveSettings", comment: "")
+    let store = store
     Task {
       defer { isWorking = false }
       do {
-        let result = try MaccyImporter.import(source, into: store)
+        // Off the main actor: an import is tens of thousands of inserts, and the settings
+        // window — and the popup — must stay responsive while it runs.
+        let result = try await Task.detached(priority: .userInitiated) {
+          try MaccyImporter.import(source, into: store)
+        }.value
         importMessage = String(
           format: NSLocalizedString("ImportDoneFormat", tableName: "ArchiveSettings", comment: ""),
           result.imported, result.skippedDuplicates, result.failed
@@ -93,6 +98,8 @@ final class ArchiveSettingsModel {
         importPreview = nil
         importSource = nil
         refresh()
+        // Imported clips go straight into the archive; let the map find them now.
+        MaintenanceCoordinator.shared.clipAdded()
       } catch {
         importMessage = "\(error)"
       }
@@ -129,10 +136,13 @@ final class ArchiveSettingsModel {
 
     isWorking = true
     exportMessage = NSLocalizedString("ExportRunning", tableName: "ArchiveSettings", comment: "")
+    let store = store
     Task {
       defer { isWorking = false }
       do {
-        let result = try Exporter.export(from: store, to: url)
+        let result = try await Task.detached(priority: .userInitiated) {
+          try Exporter.export(from: store, to: url)
+        }.value
         exportMessage = String(
           format: NSLocalizedString("ExportDoneFormat", tableName: "ArchiveSettings", comment: ""),
           result.clipsWritten, result.blobsWritten, result.directory?.lastPathComponent ?? ""
@@ -151,10 +161,13 @@ final class ArchiveSettingsModel {
     guard confirmExport(to: url.deletingLastPathComponent()) else { return }
 
     isWorking = true
+    let store = store
     Task {
       defer { isWorking = false }
       do {
-        try Exporter.exportPlainDatabase(from: store, to: url)
+        try await Task.detached(priority: .userInitiated) {
+          try Exporter.exportPlainDatabase(from: store, to: url)
+        }.value
         exportMessage = String(
           format: NSLocalizedString("ExportDatabaseDoneFormat", tableName: "ArchiveSettings", comment: ""),
           url.lastPathComponent

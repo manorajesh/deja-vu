@@ -115,6 +115,13 @@ class AppState: Sendable {
     graphWindowController?.show()
   }
 
+  /// Opens settings on a particular pane — the map's "Archive settings" link, for one.
+  @MainActor
+  func openPreferences(paneNamed name: String) {
+    openPreferences()
+    settingsWindowController?.show(pane: Settings.PaneIdentifier(name))
+  }
+
   @MainActor
   func openPreferences() { // swiftlint:disable:this function_body_length
     if settingsWindowController == nil {

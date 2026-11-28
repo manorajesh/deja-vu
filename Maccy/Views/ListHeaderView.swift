@@ -14,8 +14,14 @@ struct ListHeaderView: View {
   var body: some View {
     HStack {
       if showTitle {
+        // The one splash of the app's own colour in the popup, kept to the title so the
+        // list itself stays as quiet and system-native as upstream's.
         Text(verbatim: "déjà-vu")
-          .foregroundStyle(.secondary)
+          .fontWeight(.semibold)
+          .foregroundStyle(LinearGradient(
+            colors: [Color(.displayP3, red: 0.48, green: 0.40, blue: 0.95), Aurora.magenta],
+            startPoint: .leading, endPoint: .trailing
+          ))
           .padding(.leading, 5)
       }
 

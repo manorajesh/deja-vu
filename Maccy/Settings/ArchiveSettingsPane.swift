@@ -11,12 +11,14 @@ struct ArchiveSettingsPane: View {
   @State private var model = ArchiveSettingsModel()
 
   var body: some View {
-    Settings.Container(contentWidth: 480) {
+    Settings.Container(contentWidth: 410) {
       Settings.Section(title: NSLocalizedString("ArchiveStatsTitle", tableName: "ArchiveSettings", comment: "")) {
         VStack(alignment: .leading, spacing: 6) {
           Text(model.summary).font(.callout)
+            .fixedSize(horizontal: false, vertical: true)
           if let embedding = model.embeddingSummary {
             Text(embedding).font(.caption).foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
           }
           if model.usingLegacyKeychain {
             Label(
@@ -26,8 +28,13 @@ struct ArchiveSettingsPane: View {
             .font(.caption)
             .foregroundStyle(.orange)
           }
-          Button(NSLocalizedString("Refresh", tableName: "ArchiveSettings", comment: "")) { model.refresh() }
-            .controlSize(.small)
+          HStack {
+            Button(NSLocalizedString("OpenMap", tableName: "ArchiveSettings", comment: "")) {
+              AppState.shared.openGraph()
+            }
+            Button(NSLocalizedString("Refresh", tableName: "ArchiveSettings", comment: "")) { model.refresh() }
+          }
+          .controlSize(.small)
         }
       }
 
@@ -69,6 +76,7 @@ struct ArchiveSettingsPane: View {
             .fixedSize(horizontal: false, vertical: true)
           if let plan = model.tieringPreview {
             Text(plan).font(.caption).foregroundStyle(.secondary)
+              .fixedSize(horizontal: false, vertical: true)
           }
           Button(NSLocalizedString("PreviewTiering", tableName: "ArchiveSettings", comment: "")) {
             model.previewTiering()

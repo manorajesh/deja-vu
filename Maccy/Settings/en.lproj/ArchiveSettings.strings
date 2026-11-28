@@ -5,6 +5,7 @@
 "EmbeddingStatsFormat" = "%1$d clips positioned on the map, %2$d still to process.";
 "LegacyKeychainWarning" = "Using the legacy Keychain. The archive key is not bound to this app's code signature — sign the app with a provisioned identity for that.";
 "Refresh" = "Refresh";
+"OpenMap" = "Open the Map…";
 
 "ImportTitle" = "Import from Maccy";
 "ImportExplanation" = "déjà-vu is sandboxed and cannot read Maccy's container directly. Quit Maccy first so it writes out its pending clips, then copy Storage.sqlite, Storage.sqlite-wal and Storage.sqlite-shm from Maccy's Application Support folder into an ordinary folder, and choose that folder here. All three files matter — your most recent clips live in the -wal file.";
@@ -36,4 +37,4 @@
 "ExportConfirmProceed" = "Export";
 "Cancel" = "Cancel";
 
-"DeleteTitle" = "What Deleting Guarantees";
+"DeleteTitle" = "Deleting";

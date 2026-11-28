@@ -30,6 +30,12 @@ enum DebugAutomation {
     switch verb {
     case "openGraph": AppState.shared.openGraph()
     case "closeGraph": NSApp.windows.first { $0.frameAutosaveName == "DejaVuGraphWindow" }?.performClose(nil)
+    case "openSettings":
+      if argument.isEmpty {
+        AppState.shared.openPreferences()
+      } else {
+        AppState.shared.openPreferences(paneNamed: argument)
+      }
     case "openPopup": AppState.shared.popup.open(height: AppState.shared.popup.height)
     case "closePopup": AppState.shared.popup.close()
     case "search": graph?.searchQuery = argument
