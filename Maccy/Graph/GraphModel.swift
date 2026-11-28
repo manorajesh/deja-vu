@@ -440,6 +440,16 @@ final class GraphModel {
 
   // MARK: - Viewport
 
+  /// The part of the view no floating chrome covers: below the search bar, above the
+  /// legend and timeline, and left of the detail card when one is open.
+  var unobstructedRect: CGRect {
+    let top: CGFloat = 82
+    let bottom: CGFloat = 176
+    let right: CGFloat = selected == nil ? 0 : 352
+    return CGRect(x: 8, y: top, width: max(viewSize.width - right - 16, 0),
+                  height: max(viewSize.height - top - bottom, 0))
+  }
+
   /// Screen points per world unit at zoom 1: the whole map fitted to the view.
   var baseScale: CGFloat {
     let usable = CGSize(width: max(viewSize.width - 80, 100), height: max(viewSize.height - 220, 100))

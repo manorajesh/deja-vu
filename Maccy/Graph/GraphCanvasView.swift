@@ -123,12 +123,12 @@ struct GraphCanvasView: View {
       glow.opacity = opacity
       glow.draw(sprites[node.colour], in: CGRect(x: point.x - extent, y: point.y - extent,
                                                  width: extent * 2, height: extent * 2))
-      // Images get a faint second ring of light, so screenshots are findable at a glance.
+      // Images carry a small bright point at their centre: findable at a glance when
+      // zoomed in, invisible noise on the overview.
       if node.hasImage, zoom > 1.6 {
-        glow.opacity = opacity * 0.35
-        glow.stroke(Path(ellipseIn: CGRect(x: point.x - core * 1.6, y: point.y - core * 1.6,
-                                           width: core * 3.2, height: core * 3.2)),
-                    with: .color(.white), lineWidth: 0.75)
+        glow.opacity = opacity * 0.9
+        glow.fill(Path(ellipseIn: CGRect(x: point.x - 1.6, y: point.y - 1.6, width: 3.2, height: 3.2)),
+                  with: .color(.white))
       }
     }
 
@@ -167,8 +167,11 @@ struct GraphCanvasView: View {
     }
     candidates.sort { $0.priority < $1.priority }
 
+    // Text stays in the open part of the map: labels showing through the glass of the
+    // search bar, the timeline or the detail card read as clutter, not as depth.
+    let clear = model.unobstructedRect
     var placed: [CGRect] = []
-    let limit = min(48, Int(12 * model.zoom))
+    let limit = min(32, Int(9 * model.zoom))
     for candidate in candidates.prefix(400) where placed.count < limit {
       let node = nodes[candidate.index]
       let text = Text(node.title.trimmingCharacters(in: .whitespacesAndNewlines).shortened(to: 42))
@@ -178,7 +181,8 @@ struct GraphCanvasView: View {
       let size = resolved.measure(in: CGSize(width: 260, height: 20))
       let point = screen[candidate.index]
       let rect = CGRect(x: point.x + 10, y: point.y - size.height / 2, width: size.width, height: size.height)
-      guard !placed.contains(where: { $0.insetBy(dx: -4, dy: -2).intersects(rect) }) else { continue }
+      guard clear.contains(rect),
+            !placed.contains(where: { $0.insetBy(dx: -4, dy: -2).intersects(rect) }) else { continue }
       placed.append(rect)
       context.draw(resolved, in: rect)
     }
@@ -189,7 +193,7 @@ struct GraphCanvasView: View {
     guard model.mode == .time, !model.isAnimating else { return }
     for landmark in model.timeLandmarks {
       let point = model.toScreen(landmark.position)
-      guard visible.contains(point) else { continue }
+      guard model.unobstructedRect.insetBy(dx: 30, dy: 20).contains(point) else { continue }
       let text = context.resolve(
         Text(landmark.label).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
       )
