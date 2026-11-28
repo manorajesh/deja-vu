@@ -5,8 +5,7 @@ import SwiftUI
 ///
 /// Deliberately not the popup. The popup is a keyboard-first list that appears and vanishes;
 /// the map is something you sit with, pan around and come back to, so it gets a real window
-/// that remembers its size. The title bar is transparent and the content runs underneath it,
-/// so the map is edge to edge with only the traffic lights floating over it.
+/// that remembers its size, with a standard toolbar the SwiftUI view fills in.
 @MainActor
 final class GraphWindowController: NSWindowController, NSWindowDelegate {
   convenience init() {
@@ -17,14 +16,14 @@ final class GraphWindowController: NSWindowController, NSWindowDelegate {
       defer: false
     )
     window.title = NSLocalizedString("GraphWindowTitle", comment: "")
-    window.titleVisibility = .hidden
-    window.titlebarAppearsTransparent = true
-    window.isMovableByWindowBackground = false
-    window.appearance = NSAppearance(named: .darkAqua)
-    window.backgroundColor = NSColor(displayP3Red: 0.027, green: 0.020, blue: 0.075, alpha: 1)
+    window.toolbarStyle = .unified
     window.isReleasedWhenClosed = false
     window.minSize = NSSize(width: 760, height: 520)
-    window.contentView = NSHostingView(rootView: GraphView())
+    let host = NSHostingController(rootView: GraphView())
+    // Lets the view's .toolbar and .searchable become the window's real toolbar.
+    host.sceneBridgingOptions = [.toolbars, .title]
+    window.contentViewController = host
+    window.setContentSize(NSSize(width: 1_180, height: 780))
     window.center()
     window.setFrameAutosaveName("DejaVuGraphWindow")
     self.init(window: window)

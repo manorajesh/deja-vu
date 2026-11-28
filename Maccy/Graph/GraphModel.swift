@@ -34,7 +34,6 @@ final class GraphModel {
     let title: String
     let app: String?
     let hasImage: Bool
-    let colour: Int
   }
 
   struct SelectedClip: Equatable {
@@ -49,13 +48,6 @@ final class GraphModel {
     let isHot: Bool
   }
 
-  struct AppSummary: Identifiable, Equatable {
-    let id: String
-    let name: String
-    let count: Int
-    let colour: Int
-  }
-
   /// Above this the canvas stops being readable long before it stops being fast, so the
   /// window shows the most recent slice rather than everything.
   static let visibleNodeCap = 8_000
@@ -67,7 +59,11 @@ final class GraphModel {
   private(set) var worldBounds: CGRect = CGRect(x: -1, y: -1, width: 2, height: 2)
   private(set) var fullDateRange: ClosedRange<Date>?
   private(set) var histogram: [Int] = []
-  private(set) var apps: [AppSummary] = []
+  /// The links drawn between clips — each clip to its few nearest in meaning, or to the
+  /// clips copied around it when it has no meaning to compare — as pairs of node indices.
+  private(set) var links: [(Int, Int)] = []
+  /// For each node index, the indices it is linked to.
+  private(set) var adjacency: [[Int]] = []
   private(set) var isLoading = false
   private(set) var hasLoaded = false
   private(set) var status: String = ""
@@ -261,13 +257,15 @@ final class GraphModel {
         timestamp: projection.timestamp,
         title: projection.title,
         app: projection.sourceAppBundleID,
-        hasImage: projection.hasImage,
-        colour: GraphPalette.index(for: projection.sourceAppBundleID)
+        hasImage: projection.hasImage
       )
     }
+    // Keep the links already known while fresh ones are computed, so a reload never
+    // flickers them away; then compute them without holding up the map.
+    applyLinks(linkIDs)
+    loadLinks()
     timePositions = Self.spiralLayout(of: nodes)
     timeLandmarks = Self.landmarks(for: nodes, positions: timePositions)
-    apps = Self.summariseApps(nodes)
     status = statusLine()
 
     let wasEmpty = !hasLoaded || previousPositions.isEmpty
@@ -290,6 +288,55 @@ final class GraphModel {
     if !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
       scheduleSearch(debounce: false)
     }
+  }
+
+  /// Links by clip ID, as last computed; re-indexed whenever the node list changes.
+  private var linkIDs: [(Int64, Int64)] = []
+  private var linksTask: Task<Void, Never>?
+
+  /// Computes the links in the background — the same edges the layout is built from,
+  /// thinned to a few per clip so the picture stays legible. A few seconds for a large
+  /// archive, which is why the map does not wait for it.
+  private func loadLinks() {
+    linksTask?.cancel()
+    let store = store
+    let floor = embedder.similarityFloor
+    let shown = Set(nodes.map(\.id))
+    linksTask = Task { [weak self] in
+      let ids = await Task.detached(priority: .utility) { () -> [(Int64, Int64)]? in
+        #if DEBUG
+        let started = CFAbsoluteTimeGetCurrent()
+        defer { FrameStats.note(String(format: "links nodes=%d %.0fms", shown.count, (CFAbsoluteTimeGetCurrent() - started) * 1_000)) }
+        #endif
+        guard let edges = try? GraphBuilder(store: store, k: 4, similarityFloor: floor).graph().edges else { return nil }
+        return edges.compactMap { edge in
+          shown.contains(edge.source) && shown.contains(edge.target) ? (edge.source, edge.target) : nil
+        }
+      }.value
+      guard !Task.isCancelled, let self, let ids else { return }
+      self.linkIDs = ids
+      self.applyLinks(ids)
+    }
+  }
+
+  private func applyLinks(_ ids: [(Int64, Int64)]) {
+    let index = Dictionary(nodes.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { lhs, _ in lhs })
+    let pairs = ids.compactMap { source, target -> (Int, Int)? in
+      guard let a = index[source], let b = index[target], a != b else { return nil }
+      return (a, b)
+    }
+    var adjacency = [[Int]](repeating: [], count: nodes.count)
+    for (a, b) in pairs {
+      adjacency[a].append(b)
+      adjacency[b].append(a)
+    }
+    links = pairs
+    self.adjacency = adjacency
+  }
+
+  /// Waits for the links to finish loading. For tests.
+  func linksLoaded() async {
+    await linksTask?.value
   }
 
   private func statusLine() -> String {
@@ -321,16 +368,6 @@ final class GraphModel {
     return buckets
   }
 
-  private static func summariseApps(_ nodes: [Node]) -> [AppSummary] {
-    var counts: [String: Int] = [:]
-    for node in nodes {
-      guard let app = node.app, !app.isEmpty else { continue }
-      counts[app, default: 0] += 1
-    }
-    return counts.sorted { $0.value > $1.value }.prefix(6).map { app, count in
-      AppSummary(id: app, name: GraphModel.applicationName(for: app), count: count, colour: GraphPalette.index(for: app))
-    }
-  }
 
   // MARK: - Modes
 
@@ -440,27 +477,22 @@ final class GraphModel {
 
   // MARK: - Viewport
 
-  /// The part of the view no floating chrome covers: below the search bar, above the
-  /// legend and timeline, and left of the detail card when one is open.
+  /// The part of the plate labels may be drawn in: all of it, less a margin. The controls
+  /// live in the toolbar, the inspector and the bottom bar, never over the map.
   var unobstructedRect: CGRect {
-    let top: CGFloat = 82
-    let bottom: CGFloat = 176
-    let right: CGFloat = selected == nil ? 0 : 352
-    return CGRect(x: 8, y: top, width: max(viewSize.width - right - 16, 0),
-                  height: max(viewSize.height - top - bottom, 0))
+    CGRect(origin: .zero, size: viewSize).insetBy(dx: 8, dy: 8)
   }
 
   /// Screen points per world unit at zoom 1: the whole map fitted to the view.
   var baseScale: CGFloat {
-    let usable = CGSize(width: max(viewSize.width - 80, 100), height: max(viewSize.height - 220, 100))
+    let usable = CGSize(width: max(viewSize.width - 64, 100), height: max(viewSize.height - 64, 100))
     return min(usable.width / worldBounds.width, usable.height / worldBounds.height)
   }
 
   var scale: CGFloat { baseScale * zoom }
 
-  /// The visual centre sits a little above the middle, clear of the timeline panel.
   private var screenCentre: CGPoint {
-    CGPoint(x: viewSize.width / 2, y: viewSize.height / 2 - 30)
+    CGPoint(x: viewSize.width / 2, y: viewSize.height / 2)
   }
 
   func toScreen(_ world: CGPoint) -> CGPoint {
@@ -793,45 +825,5 @@ final class GraphModel {
       return nil
     }
     return NSWorkspace.shared.icon(forFile: url.path)
-  }
-
-  /// A stable colour per source application, so a cluster's provenance is readable at a
-  /// glance without a legend.
-  nonisolated static func hue(for app: String?) -> Double {
-    guard let app, !app.isEmpty else { return 0.0 }
-    var hash: UInt64 = 0xcbf2_9ce4_8422_2325
-    for byte in app.utf8 {
-      hash ^= UInt64(byte)
-      hash = hash &* 0x1000_0000_01b3
-    }
-    return Double(hash % 360) / 360.0
-  }
-}
-
-/// The map's colours: the app icon's aurora, spread into a palette of soft, luminous hues
-/// that stay distinct from one another under additive blending.
-enum GraphPalette {
-  static let colours: [NSColor] = [
-    0x8B9BFF, 0xB98BFF, 0xEC8BF9, 0xFF8FC4, 0xFFA779, 0xFFD58A,
-    0x86F0C6, 0x6FD9F7, 0x7DB2FF, 0xD0B0FF, 0xF7BCEB, 0xB6F08C
-  ].map { hex in
-    NSColor(
-      displayP3Red: CGFloat((hex >> 16) & 0xff) / 255,
-      green: CGFloat((hex >> 8) & 0xff) / 255,
-      blue: CGFloat(hex & 0xff) / 255,
-      alpha: 1
-    )
-  }
-
-  /// Clips with no known source app.
-  static let neutral = colours.count
-
-  static func index(for app: String?) -> Int {
-    guard let app, !app.isEmpty else { return neutral }
-    return Int(GraphModel.hue(for: app) * 360) % colours.count
-  }
-
-  static func colour(_ index: Int) -> NSColor {
-    index < colours.count ? colours[index] : NSColor(white: 0.92, alpha: 1)
   }
 }

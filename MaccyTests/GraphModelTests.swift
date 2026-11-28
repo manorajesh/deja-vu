@@ -148,8 +148,18 @@ class GraphModelTests: XCTestCase {
     XCTAssertTrue(model.nodes[0].title.contains("grocery"))
   }
 
-  func testSourceAppColourIsStableAndDistinct() {
-    XCTAssertEqual(GraphModel.hue(for: "com.apple.Safari"), GraphModel.hue(for: "com.apple.Safari"))
-    XCTAssertNotEqual(GraphModel.hue(for: "com.apple.Safari"), GraphModel.hue(for: "com.apple.dt.Xcode"))
+  func testLinksJoinRelatedClips() async throws {
+    let certificate = try insert("the tls certificate expired during deployment")
+    let deployment = try insert("deployment failed because the tls certificate expired")
+    try insert("buy oat milk and coffee beans on the way home")
+    try await buildGraph()
+
+    let model = GraphModel(store: store, embedder: HashingEmbedder())
+    await model.reload()
+    await model.linksLoaded()
+
+    let ids = model.links.map { (model.nodes[$0.0].id, model.nodes[$0.1].id) }
+    XCTAssertTrue(ids.contains { Set([$0.0, $0.1]) == Set([certificate, deployment]) })
+    XCTAssertEqual(model.adjacency.count, model.nodes.count)
   }
 }

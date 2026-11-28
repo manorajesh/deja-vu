@@ -19,12 +19,14 @@ Requires macOS Sonoma 14 or higher; Liquid Glass on macOS 26 and later. Open it 
   that grows unbounded, normalised and tiered on the way in.
 - **Encryption at rest.** SQLCipher, with the key in the Keychain bound to the app's code
   signature. See [Threat model](#threat-model) for what that does and does not buy you.
-- **A map of everything you have copied.** A second window (⌘G from the popup) where every
-  clip is a soft point of light, placed by what it says — embedded on-device with Apple's
-  sentence model, images by Vision feature prints — so a screenshot of an error sits next
-  to the text of that error. Switch to **Time** and the same clips spiral outward from
-  today by session. Search *highlights* rather than filters, so the spatial context
-  survives the query, and a timeline of your copying doubles as a date-range control.
+- **A map of everything you have copied.** A second window (⌘G from the popup): a plain
+  node-and-link graph where every clip is a dot, placed by what it says — embedded
+  on-device with Apple's sentence model, images by Vision feature prints — and linked to
+  its nearest neighbours, so a screenshot of an error sits next to the text of that error.
+  Point at a clip to light it and its links. Switch to **Time** and the same clips spiral
+  outward from today by session. Search *highlights* rather than filters, so the spatial
+  context survives the query, and a timeline of your copying doubles as a date-range
+  control. Standard toolbar, inspector and system colours, in light or dark mode.
 - **Secure delete that means something.** Every clip's content is encrypted under its own
   key. Deleting a clip destroys that key, which makes the ciphertext unrecoverable
   wherever it still exists — freed pages, the WAL, the blob store, old backups.

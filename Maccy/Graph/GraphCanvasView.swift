@@ -1,18 +1,23 @@
 import AppKit
 import SwiftUI
 
-/// The map itself: every clip a soft gaussian splat of light, blended additively, so dense
-/// regions of memory glow and lone clips are faint motes.
+/// The map itself: a plain node-and-link graph. Every clip is a small grey dot, every link
+/// to a related clip a thin line, all in the system's own colours, so it looks at home in
+/// light and dark mode alike.
 ///
-/// A SwiftUI `Canvas` drawing pre-rendered sprites. Each splat is one image draw — no
-/// per-node gradients, paths or filters — which keeps several thousand nodes at frame rate.
-/// The timeline that drives redraws is paused unless something is actually animating.
+/// Pointing at a clip lights it, its links and the clips at their other ends in the accent
+/// colour and fades everything else back, which is the whole of the interaction model:
+/// "what is this, and what is it connected to".
+///
+/// A SwiftUI `Canvas`. Dots and lines are batched into a handful of paths, one fill or
+/// stroke per style, which keeps several thousand nodes at frame rate. The timeline that
+/// drives redraws is paused unless something is actually animating.
 struct GraphCanvasView: View {
   @Bindable var model: GraphModel
 
   var body: some View {
     TimelineView(.animation(minimumInterval: nil, paused: !model.isAnimating)) { timeline in
-      Canvas(opaque: false, colorMode: .nonLinear, rendersAsynchronously: false) { context, size in
+      Canvas(opaque: false, rendersAsynchronously: false) { context, size in
         #if DEBUG
         let started = CFAbsoluteTimeGetCurrent()
         draw(in: &context, size: size)
@@ -42,237 +47,180 @@ struct GraphCanvasView: View {
 
   // MARK: - Drawing
 
+  private static let node = Color(nsColor: .secondaryLabelColor)
+  private static let link = Color(nsColor: .labelColor)
+
   private func draw(in context: inout GraphicsContext, size: CGSize) {
     let nodes = model.nodes
     guard !nodes.isEmpty else { return }
 
-    let sprites = SplatSprites.shared.resolved(in: context)
-    let visible = CGRect(origin: .zero, size: size).insetBy(dx: -60, dy: -60)
+    let visible = CGRect(origin: .zero, size: size).insetBy(dx: -20, dy: -20)
     let searching = !model.matchedIDs.isEmpty || !model.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty
-    let selectedID = model.selectedID
-    let hoveredID = model.hoveredID
-    let neighbours = Set(model.neighbourIDs)
+    let adjacency = model.adjacency.count == nodes.count ? model.adjacency : []
 
     // Project once; every pass below reuses it.
     var screen = [CGPoint](repeating: .zero, count: nodes.count)
-    var onScreen = 0
     for index in nodes.indices {
-      let point = model.toScreen(nodes[index].position)
-      screen[index] = point
-      if visible.contains(point) { onScreen += 1 }
+      screen[index] = model.toScreen(nodes[index].position)
     }
 
-    // Splat size grows gently with zoom; brightness falls with crowding, so a dense map
-    // reads as nebulae rather than a white-out and a sparse one is not too dim to see.
+    // The clip being pointed at, or failing that the selected one, and its links.
+    let selectedIndex = model.selectedID.flatMap { id in nodes.firstIndex { $0.id == id } }
+    let hoveredIndex = model.hoveredID.flatMap { id in nodes.firstIndex { $0.id == id } }
+    let focus = hoveredIndex ?? selectedIndex
+    var lit = Set<Int>()
+    if let focus {
+      lit.insert(focus)
+      if !adjacency.isEmpty { lit.formUnion(adjacency[focus]) }
+    }
+    let fading = focus != nil || searching
+
+    // Dots grow gently with zoom, and with how linked a clip is, as in any graph of notes;
+    // never wider than the room the layout gives each clip.
     let zoom = model.zoom
-    let core = min(max(3.6 * pow(zoom, 0.6), 2.8), 18)
-    let crowding = min(max((300 / Double(max(onScreen, 1))).squareRoot(), 0.3), 0.9)
-    // A splat should be about as wide as the room its clip has. The separation pass gives
-    // each clip roughly equal room, so that room — in screen points — sets the ceiling: a
-    // dense archive draws fine points that resolve into clouds, and zooming in grows them.
     let mapArea = model.worldBounds.width * model.worldBounds.height * model.scale * model.scale
     let room = (mapArea * 0.07 / Double(max(nodes.count, 1))).squareRoot()
-    let ceiling = max(3.0, room * 1.5)
-    let baseExtent = min(core * 4.4, ceiling)
-    let baseOpacity = baseExtent < core * 4.4 ? 0.6 : 0.5 * crowding
-    // Matches get their own crowding: forty highlighted clips in one cluster must still
-    // read as forty points, not one white flare.
-    var visibleMatches = 0
-    if searching {
-      for index in nodes.indices where model.matchedIDs.contains(nodes[index].id) && visible.contains(screen[index]) {
-        visibleMatches += 1
-      }
-    }
-    let matchCrowding = min(max((40 / Double(max(visibleMatches, 1))).squareRoot(), 0.4), 1)
-
-    // Constellation lines from the selection to its nearest neighbours, under the light.
-    if let selectedID, let selectedIndex = nodes.firstIndex(where: { $0.id == selectedID }) {
-      let origin = screen[selectedIndex]
-      for (index, node) in nodes.enumerated() where neighbours.contains(node.id) {
-        var line = Path()
-        line.move(to: origin)
-        line.addLine(to: screen[index])
-        context.stroke(
-          line,
-          with: .linearGradient(
-            Gradient(colors: [.white.opacity(0.55), .white.opacity(0.08)]),
-            startPoint: origin, endPoint: screen[index]
-          ),
-          lineWidth: 1
-        )
-      }
+    // The most linked dot is about 1.4 times the base, so cap the base well under half the
+    // spacing: neighbouring dots should touch at most, never merge into a blob.
+    let base = max(1.4, min(2.6 * pow(zoom, 0.5), room * 0.27, 7))
+    func radius(_ index: Int) -> CGFloat {
+      let degree = adjacency.isEmpty ? 0 : adjacency[index].count
+      return base * (1 + 0.12 * CGFloat(min(degree, 12)).squareRoot())
     }
 
-    var glow = context
-    glow.blendMode = .plusLighter
+    // Links: one stroke for the quiet ones, one for the lit ones.
+    let lineWidth = min(max(0.5 * pow(zoom, 0.3), 0.5), 1.2)
+    var quiet = Path()
+    var bright = Path()
+    for (a, b) in model.links where adjacency.count == nodes.count {
+      let from = screen[a]
+      let to = screen[b]
+      guard visible.contains(from) || visible.contains(to) else { continue }
+      if let focus, a == focus || b == focus {
+        bright.move(to: from)
+        bright.addLine(to: to)
+      } else {
+        quiet.move(to: from)
+        quiet.addLine(to: to)
+      }
+    }
+    context.stroke(quiet, with: .color(Self.link.opacity(fading ? 0.05 : 0.14)), lineWidth: lineWidth)
+    context.stroke(bright, with: .color(.accentColor.opacity(0.85)), lineWidth: lineWidth * 1.6)
+
+    // Dots: grey, faded grey, or accent.
+    var plain = Path()
+    var faded = Path()
+    var accent = Path()
     for index in nodes.indices {
       let point = screen[index]
       guard visible.contains(point) else { continue }
-      let node = nodes[index]
-      let isMatch = model.matchedIDs.contains(node.id)
-      var opacity = baseOpacity
-      var extent = baseExtent
-      if searching {
-        opacity = isMatch ? 0.9 * matchCrowding : 0.06
-        if isMatch { extent *= 1.15 }
-      }
-      if node.id == selectedID || node.id == hoveredID || neighbours.contains(node.id) {
-        opacity = 1
-        extent *= 1.25
-      }
-      glow.opacity = opacity
-      glow.draw(sprites[node.colour], in: CGRect(x: point.x - extent, y: point.y - extent,
-                                                 width: extent * 2, height: extent * 2))
-      // Images carry a small bright point at their centre: findable at a glance when
-      // zoomed in, invisible noise on the overview.
-      if node.hasImage, zoom > 1.6 {
-        glow.opacity = opacity * 0.9
-        glow.fill(Path(ellipseIn: CGRect(x: point.x - 1.6, y: point.y - 1.6, width: 3.2, height: 3.2)),
-                  with: .color(.white))
+      let r = radius(index)
+      let rect = CGRect(x: point.x - r, y: point.y - r, width: r * 2, height: r * 2)
+      let isMatch = searching && model.matchedIDs.contains(nodes[index].id)
+      if index == focus || isMatch || index == selectedIndex {
+        accent.addEllipse(in: rect)
+      } else if lit.contains(index) || !fading {
+        plain.addEllipse(in: rect)
+      } else {
+        faded.addEllipse(in: rect)
       }
     }
+    context.fill(faded, with: .color(Self.node.opacity(0.3)))
+    context.fill(plain, with: .color(Self.node))
+    context.fill(accent, with: .color(.accentColor))
 
-    drawLabels(in: &context, nodes: nodes, screen: screen, visible: visible)
-    drawTimeLandmarks(in: &context, visible: visible)
-
-    // Selection and hover: a crisp ring around the splat, the one hard edge on the map.
-    for (id, width) in [(hoveredID, 1.0), (selectedID, 1.6)] {
-      guard let id, let index = nodes.firstIndex(where: { $0.id == id }) else { continue }
-      let point = screen[index]
-      let radius = core * 1.9
-      context.stroke(Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)),
-                     with: .color(.white.opacity(id == selectedID ? 0.95 : 0.6)), lineWidth: width)
-      context.fill(Path(ellipseIn: CGRect(x: point.x - 2, y: point.y - 2, width: 4, height: 4)), with: .color(.white))
+    if let selectedIndex {
+      let point = screen[selectedIndex]
+      let ring = radius(selectedIndex) + 3.5
+      context.stroke(Path(ellipseIn: CGRect(x: point.x - ring, y: point.y - ring, width: ring * 2, height: ring * 2)),
+                     with: .color(.accentColor), lineWidth: 1.5)
     }
+
+    drawLabels(in: &context, nodes: nodes, screen: screen, lit: lit, focus: focus, radius: radius)
+    drawTimeLandmarks(in: &context)
 
     if let query = model.queryPosition {
       drawQueryMarker(in: &context, at: model.toScreen(query))
     }
   }
 
-  /// Titles appear as you zoom in: none on the overview, then the clips nearest the centre
-  /// of attention, placed greedily so no two labels overlap.
-  private func drawLabels(in context: inout GraphicsContext, nodes: [GraphModel.Node], screen: [CGPoint], visible: CGRect) {
-    // Not while moving: laying out text is the most expensive thing on the canvas, and
-    // labels are unreadable mid-glide anyway.
-    guard model.zoom > 2.6, !model.isAnimating else { return }
-    let centre = CGPoint(x: visible.midX, y: visible.midY)
-    let searching = !model.matchedIDs.isEmpty
-    var candidates: [(index: Int, priority: CGFloat)] = []
-    for index in nodes.indices {
-      let point = screen[index]
-      guard visible.insetBy(dx: 60, dy: 60).contains(point), !nodes[index].title.isEmpty else { continue }
-      if searching && !model.matchedIDs.contains(nodes[index].id) { continue }
-      candidates.append((index, hypot(point.x - centre.x, point.y - centre.y)))
-    }
-    candidates.sort { $0.priority < $1.priority }
-
-    // Text stays in the open part of the map: labels showing through the glass of the
-    // search bar, the timeline or the detail card read as clutter, not as depth.
+  /// Titles under the dots, fading in as you zoom, plus always the clip being pointed at and
+  /// those linked to it. Placed greedily from the centre out, so no two overlap.
+  private func drawLabels(in context: inout GraphicsContext, nodes: [GraphModel.Node], screen: [CGPoint],
+                          lit: Set<Int>, focus: Int?, radius: (Int) -> CGFloat) {
+    let zoomFade = min(max((model.zoom - 2.6) / 1.6, 0), 1)
+    // Not while moving: laying out text is the most expensive thing on the canvas.
+    if model.isAnimating && lit.isEmpty { return }
     let clear = model.unobstructedRect
+    let centre = CGPoint(x: clear.midX, y: clear.midY)
+    let searching = !model.matchedIDs.isEmpty
+
+    var candidates: [(index: Int, priority: CGFloat)] = []
+    for index in lit where clear.contains(screen[index]) {
+      // The focus first, then its links.
+      candidates.append((index, index == focus ? -2 : -1))
+    }
+    // While a clip is in focus only it and its links are named, as nothing else is in play.
+    if zoomFade > 0 && !model.isAnimating && focus == nil {
+      var rest: [(index: Int, priority: CGFloat)] = []
+      for index in nodes.indices where !lit.contains(index) {
+        let point = screen[index]
+        guard clear.contains(point), !nodes[index].title.isEmpty else { continue }
+        if searching && !model.matchedIDs.contains(nodes[index].id) { continue }
+        rest.append((index, hypot(point.x - centre.x, point.y - centre.y)))
+      }
+      rest.sort { $0.priority < $1.priority }
+      candidates += rest.prefix(400)
+    }
+
     var placed: [CGRect] = []
-    let limit = min(32, Int(9 * model.zoom))
-    for candidate in candidates.prefix(400) where placed.count < limit {
+    let limit = lit.count + min(28, Int(6 * model.zoom))
+    for candidate in candidates where placed.count < limit {
       let node = nodes[candidate.index]
-      let text = Text(node.title.trimmingCharacters(in: .whitespacesAndNewlines).shortened(to: 42))
-        .font(.system(size: 11, weight: .medium))
-        .foregroundStyle(.white.opacity(0.78))
-      let resolved = context.resolve(text)
-      let size = resolved.measure(in: CGSize(width: 260, height: 20))
+      let title = node.title.trimmingCharacters(in: .whitespacesAndNewlines)
+      let emphasised = lit.contains(candidate.index)
+      let resolved = context.resolve(
+        Text(title.isEmpty ? String(localized: "GraphUntitled") : title.shortened(to: 36))
+          .font(.system(size: 11, weight: candidate.index == focus ? .semibold : .regular))
+          .foregroundStyle(emphasised ? Color.primary : Color.secondary)
+      )
+      let size = resolved.measure(in: CGSize(width: 220, height: 16))
       let point = screen[candidate.index]
-      let rect = CGRect(x: point.x + 10, y: point.y - size.height / 2, width: size.width, height: size.height)
+      let rect = CGRect(x: point.x - size.width / 2, y: point.y + radius(candidate.index) + 3,
+                        width: size.width, height: size.height)
       guard clear.contains(rect),
-            !placed.contains(where: { $0.insetBy(dx: -4, dy: -2).intersects(rect) }) else { continue }
+            !placed.contains(where: { $0.insetBy(dx: -3, dy: -1).intersects(rect) }) else { continue }
       placed.append(rect)
-      context.draw(resolved, in: rect)
+      var label = context
+      // A halo in the background colour keeps text legible where it crosses dots and links.
+      label.addFilter(.shadow(color: Color(nsColor: .textBackgroundColor), radius: 2))
+      label.opacity = emphasised ? 1 : zoomFade
+      label.draw(resolved, in: rect)
     }
   }
 
-  /// In Time mode, faint dates along the spiral, so its arms read as a calendar.
-  private func drawTimeLandmarks(in context: inout GraphicsContext, visible: CGRect) {
+  /// In Time mode, dates along the spiral, so its arms read as a calendar.
+  private func drawTimeLandmarks(in context: inout GraphicsContext) {
     guard model.mode == .time, !model.isAnimating else { return }
     for landmark in model.timeLandmarks {
       let point = model.toScreen(landmark.position)
       guard model.unobstructedRect.insetBy(dx: 30, dy: 20).contains(point) else { continue }
-      let text = context.resolve(
-        Text(landmark.label).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.45))
+      let label = context.resolve(
+        Text(landmark.label).font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary)
       )
-      context.draw(text, at: CGPoint(x: point.x, y: point.y - 16), anchor: .bottom)
+      context.draw(label, at: CGPoint(x: point.x, y: point.y - 12), anchor: .bottom)
     }
   }
 
+  /// Where the query itself lands: an accent ring with a caption.
   private func drawQueryMarker(in context: inout GraphicsContext, at point: CGPoint) {
-    let side = 8.0
-    var diamond = Path()
-    diamond.move(to: CGPoint(x: point.x, y: point.y - side))
-    diamond.addLine(to: CGPoint(x: point.x + side, y: point.y))
-    diamond.addLine(to: CGPoint(x: point.x, y: point.y + side))
-    diamond.addLine(to: CGPoint(x: point.x - side, y: point.y))
-    diamond.closeSubpath()
-
-    var glow = context
-    glow.blendMode = .plusLighter
-    glow.opacity = 0.9
-    let sprite = SplatSprites.shared.resolved(in: context)[GraphPalette.neutral]
-    glow.draw(sprite, in: CGRect(x: point.x - 30, y: point.y - 30, width: 60, height: 60))
-    context.stroke(diamond, with: .color(.white), lineWidth: 1.5)
-
+    let radius = 7.0
+    context.stroke(Path(ellipseIn: CGRect(x: point.x - radius, y: point.y - radius, width: radius * 2, height: radius * 2)),
+                   with: .color(.accentColor), style: StrokeStyle(lineWidth: 1.5, dash: [3, 2.5]))
     let label = context.resolve(
-      Text("GraphQueryMarker").font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.85))
+      Text("GraphQueryMarker").font(.system(size: 11, weight: .medium)).foregroundStyle(Color.accentColor)
     )
-    context.draw(label, at: CGPoint(x: point.x, y: point.y + side + 10), anchor: .top)
-  }
-}
-
-/// Gaussian light sprites, one per palette colour, rendered once.
-@MainActor
-final class SplatSprites {
-  static let shared = SplatSprites()
-  private let images: [NSImage]
-
-  private init() {
-    let colours = (0...GraphPalette.neutral).map(GraphPalette.colour)
-    images = colours.map(Self.splat)
-  }
-
-  func resolved(in context: GraphicsContext) -> [GraphicsContext.ResolvedImage] {
-    images.map { context.resolve(Image(nsImage: $0)) }
-  }
-
-  /// A radial falloff close to a true gaussian, with a small hot core: what a point of light
-  /// looks like slightly out of focus.
-  private static func splat(_ colour: NSColor) -> NSImage {
-    let size = 96.0
-    return NSImage(size: NSSize(width: size, height: size), flipped: false) { rect in
-      guard let context = NSGraphicsContext.current?.cgContext,
-            let rgb = colour.usingColorSpace(.displayP3) else { return false }
-      let stops: [(CGFloat, CGFloat, CGFloat)] = [
-        // (radius, alpha, whiteness)
-        (0.00, 1.00, 0.35), (0.08, 0.80, 0.12), (0.25, 0.48, 0.0),
-        (0.45, 0.20, 0.0), (0.70, 0.05, 0.0), (1.00, 0.0, 0.0)
-      ]
-      let colours = stops.map { stop -> CGColor in
-        let white = stop.2
-        return CGColor(
-          colorSpace: CGColorSpace(name: CGColorSpace.displayP3)!,
-          components: [
-            rgb.redComponent + (1 - rgb.redComponent) * white,
-            rgb.greenComponent + (1 - rgb.greenComponent) * white,
-            rgb.blueComponent + (1 - rgb.blueComponent) * white,
-            stop.1
-          ]
-        )!
-      }
-      guard let gradient = CGGradient(
-        colorsSpace: CGColorSpace(name: CGColorSpace.displayP3),
-        colors: colours as CFArray,
-        locations: stops.map(\.0)
-      ) else { return false }
-      let centre = CGPoint(x: rect.midX, y: rect.midY)
-      context.drawRadialGradient(gradient, startCenter: centre, startRadius: 0, endCenter: centre,
-                                 endRadius: size / 2, options: [])
-      return true
-    }
+    context.draw(label, at: CGPoint(x: point.x, y: point.y + radius + 4), anchor: .top)
   }
 }
 
@@ -426,6 +374,11 @@ enum FrameStats {
                       nodes, sorted.count, sorted.reduce(0, +) / Double(sorted.count),
                       sorted[Int(Double(sorted.count) * 0.95)], sorted.last ?? 0)
     samples.removeAll()
+    note(line)
+  }
+
+  nonisolated static func note(_ line: String) {
+    let line = line.hasSuffix("\n") ? line : line + "\n"
     let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dejavu-frames.log")
     if let handle = try? FileHandle(forWritingTo: url) {
       handle.seekToEndOfFile()

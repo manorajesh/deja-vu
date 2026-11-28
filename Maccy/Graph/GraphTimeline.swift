@@ -1,10 +1,8 @@
 import SwiftUI
 
 /// The date range, as one control: a histogram of how much was copied when, with a window
-/// over it that can be dragged by either edge or by its middle.
-///
-/// Two independent sliders made "show me March" a fiddly two-step; a window over the
-/// activity itself answers "when was I busy" and "show me then" in the same gesture.
+/// over it that can be dragged by either edge or by its middle. Search hits show on it as
+/// accent ticks, so *when* something was copied is visible alongside *where* it sits.
 struct GraphTimeline: View {
   @Bindable var model: GraphModel
 
@@ -13,43 +11,48 @@ struct GraphTimeline: View {
 
   private enum DragKind { case start, end, window, new }
 
-  private let barHeight: CGFloat = 34
+  private let bandHeight: CGFloat = 28
   private let handleWidth: CGFloat = 10
 
   var body: some View {
-    VStack(spacing: 6) {
+    VStack(spacing: 5) {
+      GeometryReader { geometry in
+        let width = geometry.size.width
+        band
+          .contentShape(Rectangle())
+          .gesture(dragGesture(width: width))
+          .onTapGesture(count: 2) {
+            model.rangeStart = 0
+            model.rangeEnd = 1
+            model.load(keepViewport: false)
+          }
+      }
+      .frame(height: bandHeight)
+
       HStack(alignment: .firstTextBaseline) {
         Text(label(for: model.visibleDateRange?.lowerBound))
         Spacer()
-        Text(model.status)
-          .foregroundStyle(.white.opacity(0.55))
-          .lineLimit(1)
-          .truncationMode(.middle)
+        Group {
+          if model.isSearching {
+            ProgressView().controlSize(.mini)
+          } else if !model.searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+            Text(String(format: String(localized: "GraphMatchCount"), model.matchedIDs.count))
+          } else {
+            Text(model.status)
+          }
+        }
+        .lineLimit(1)
+        .truncationMode(.middle)
         Spacer()
         Text(label(for: model.visibleDateRange?.upperBound))
       }
-      .font(.system(size: 11, weight: .medium).monospacedDigit())
-      .foregroundStyle(.white.opacity(0.8))
-
-      GeometryReader { geometry in
-        let width = geometry.size.width
-        ZStack(alignment: .leading) {
-          histogram(width: width)
-          selection(width: width)
-        }
-        .contentShape(Rectangle())
-        .gesture(dragGesture(width: width))
-        .onTapGesture(count: 2) {
-          model.rangeStart = 0
-          model.rangeEnd = 1
-          model.load(keepViewport: false)
-        }
-      }
-      .frame(height: barHeight)
+      .font(.caption.monospacedDigit())
+      .foregroundStyle(.secondary)
     }
-    .padding(.horizontal, 16)
-    .padding(.vertical, 10)
-    .glassSurface(RoundedRectangle(cornerRadius: 20, style: .continuous))
+    .padding(.horizontal, 14)
+    .padding(.top, 9)
+    .padding(.bottom, 7)
+    .background(.bar)
     .accessibilityElement(children: .ignore)
     .accessibilityLabel(Text("GraphTimelineLabel"))
     .accessibilityValue(Text("\(label(for: model.visibleDateRange?.lowerBound)) – \(label(for: model.visibleDateRange?.upperBound))"))
@@ -65,55 +68,56 @@ struct GraphTimeline: View {
     }
   }
 
-  private func histogram(width: CGFloat) -> some View {
+  /// Fractions of the full date range at which search hits fall, one per pixel column.
+  private func matchLines(width: CGFloat) -> [CGFloat] {
+    guard !model.matchedIDs.isEmpty, let full = model.fullDateRange else { return [] }
+    let span = full.upperBound.timeIntervalSince(full.lowerBound)
+    guard span > 0 else { return [] }
+    var columns = Set<Int>()
+    for node in model.nodes where model.matchedIDs.contains(node.id) {
+      let fraction = node.timestamp.timeIntervalSince(full.lowerBound) / span
+      columns.insert(Int((fraction * Double(width)).rounded()))
+    }
+    return columns.sorted().map { CGFloat($0) }
+  }
+
+  private var band: some View {
     Canvas { context, size in
       let buckets = model.histogram
       guard !buckets.isEmpty else { return }
-      let peak = Double(buckets.max() ?? 1)
-      let barWidth = size.width / CGFloat(buckets.count)
+      let peak = max(Double(buckets.max() ?? 1), 1)
+      let width = size.width / CGFloat(buckets.count)
+      var inside = Path()
+      var outside = Path()
       for (index, count) in buckets.enumerated() where count > 0 {
         // Square-root scale: one busy day should not flatten every other bar to nothing.
-        let height = max(2, size.height * CGFloat((Double(count) / max(peak, 1)).squareRoot()))
+        let height = max(2, size.height * CGFloat((Double(count) / peak).squareRoot()))
+        let rect = CGRect(x: CGFloat(index) * width + width * 0.15, y: size.height - height,
+                          width: width * 0.7, height: height)
         let fraction = (Double(index) + 0.5) / Double(buckets.count)
-        let inside = fraction >= model.rangeStart && fraction <= model.rangeEnd
-        let rect = CGRect(x: CGFloat(index) * barWidth + barWidth * 0.18, y: size.height - height,
-                          width: barWidth * 0.64, height: height)
-        context.fill(
-          Path(roundedRect: rect, cornerRadius: min(barWidth * 0.3, 2)),
-          with: inside
-            ? .linearGradient(Gradient(colors: [Aurora.blush, Aurora.violet]),
-                              startPoint: CGPoint(x: 0, y: rect.minY), endPoint: CGPoint(x: 0, y: size.height))
-            : .color(.white.opacity(0.16))
-        )
+        let isInside = fraction >= model.rangeStart && fraction <= model.rangeEnd
+        (isInside ? { inside.addRoundedRect(in: rect, cornerSize: CGSize(width: 1.5, height: 1.5)) }
+                  : { outside.addRoundedRect(in: rect, cornerSize: CGSize(width: 1.5, height: 1.5)) })()
+      }
+      context.fill(outside, with: .color(.secondary.opacity(0.25)))
+      context.fill(inside, with: .color(.secondary.opacity(model.isRangeLimited ? 0.9 : 0.6)))
+
+      var ticks = Path()
+      for x in matchLines(width: size.width) {
+        ticks.move(to: CGPoint(x: x, y: 0))
+        ticks.addLine(to: CGPoint(x: x, y: size.height))
+      }
+      context.stroke(ticks, with: .color(.accentColor.opacity(0.9)), lineWidth: 1)
+
+      if model.isRangeLimited {
+        let start = CGFloat(model.rangeStart) * size.width
+        let end = CGFloat(model.rangeEnd) * size.width
+        let window = Path(roundedRect: CGRect(x: start, y: 0.5, width: max(end - start, 2), height: size.height - 1),
+                          cornerRadius: 4)
+        context.fill(window, with: .color(.accentColor.opacity(0.1)))
+        context.stroke(window, with: .color(.accentColor), lineWidth: 1.5)
       }
     }
-  }
-
-  private func selection(width: CGFloat) -> some View {
-    let start = CGFloat(model.rangeStart) * width
-    let end = CGFloat(model.rangeEnd) * width
-    return ZStack(alignment: .leading) {
-      RoundedRectangle(cornerRadius: 8, style: .continuous)
-        .fill(.white.opacity(model.isRangeLimited ? 0.06 : 0))
-        .overlay(
-          RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .stroke(.white.opacity(model.isRangeLimited ? 0.35 : 0.12), lineWidth: 1)
-        )
-        .frame(width: max(end - start, 2))
-        .offset(x: start)
-      handle.offset(x: start - handleWidth / 2)
-      handle.offset(x: end - handleWidth / 2)
-    }
-    .frame(maxHeight: .infinity)
-    .allowsHitTesting(false)
-  }
-
-  private var handle: some View {
-    Capsule()
-      .fill(.white.opacity(0.9))
-      .frame(width: 4, height: barHeight * 0.55)
-      .frame(width: handleWidth)
-      .shadow(color: .black.opacity(0.4), radius: 2)
   }
 
   private func dragGesture(width: CGFloat) -> some Gesture {

@@ -2,10 +2,12 @@ import AppKit
 import DejaVuCore
 import SwiftUI
 
-/// The map window: a dark field of light with a few floating glass controls over it.
+/// The map window: the graph on the system background, a standard toolbar above it, an
+/// inspector beside it for the selected clip, and the timeline in a bottom bar.
 ///
-/// Everything the user touches floats — search at the top, the timeline at the bottom, the
-/// selected clip in a card at the side — so the map itself always runs edge to edge.
+/// The controls are ordinary Mac chrome, so the window behaves like every other one —
+/// search in the toolbar, ⌘F to reach it, the inspector resizable, light and dark mode
+/// followed — and the graph itself is left entirely to the clips.
 struct GraphView: View {
   @State private var model = GraphModel()
   @State private var confirmingDelete = false
@@ -13,57 +15,25 @@ struct GraphView: View {
   @FocusState private var searchFocused: Bool
 
   var body: some View {
-    ZStack {
-      Backdrop()
-
-      GraphCanvasView(model: model)
-        .ignoresSafeArea()
-
-      if model.hasLoaded && model.nodes.isEmpty {
-        EmptyMap(settling: model.totalClips > 0, status: model.status)
-          .transition(.opacity)
-      }
-
-      VStack(spacing: 0) {
-        topBar
-          .padding(.top, 10)
-        Spacer(minLength: 0)
-        HStack(alignment: .bottom, spacing: 12) {
-          if !model.apps.isEmpty {
-            legend
-          }
-          Spacer(minLength: 0)
-          zoomControls
-        }
-        .padding(.horizontal, 16)
-        .padding(.bottom, 10)
-        GraphTimeline(model: model)
-          .padding(.horizontal, 16)
-          .padding(.bottom, 16)
-      }
-
-      HStack {
-        Spacer()
-        if let selected = model.selected {
-          VStack {
-            detailCard(selected)
-              .frame(width: 320)
-            Spacer(minLength: 0)
-          }
-          .padding(.trailing, 16)
-          .padding(.top, 64)
-          .padding(.bottom, 170)
-            .transition(.move(edge: .trailing).combined(with: .opacity))
-        }
-      }
-      .animation(.spring(duration: 0.35, bounce: 0.12), value: model.selected?.id)
-
-      if let hovered = hoveredNode, hovered.id != model.selectedID {
-        hoverLabel(hovered)
-      }
+    VStack(spacing: 0) {
+      graph
+      Divider()
+      GraphTimeline(model: model)
     }
     .frame(minWidth: 760, minHeight: 520)
-    .preferredColorScheme(.dark)
+    .inspector(isPresented: inspectorShown) {
+      inspector
+        .inspectorColumnWidth(min: 280, ideal: 320, max: 460)
+    }
+    .toolbar { toolbar }
+    .searchable(text: $model.searchQuery, placement: .toolbar, prompt: Text("GraphSearchPlaceholder"))
+    .modifier(SearchFocus(focused: $searchFocused))
+    .onSubmit(of: .search) {
+      if let first = model.nodes.first(where: { model.matchedIDs.contains($0.id) }) {
+        model.selectedID = first.id
+        model.focus(on: first.id)
+      }
+    }
     .onAppear {
       #if DEBUG
       DebugAutomation.graph = model
@@ -96,200 +66,172 @@ struct GraphView: View {
     }
   }
 
+  private var inspectorShown: Binding<Bool> {
+    Binding(
+      get: { model.selectedID != nil },
+      set: { if !$0 { model.selectedID = nil } }
+    )
+  }
+
   private var hoveredNode: GraphModel.Node? {
     guard let id = model.hoveredID else { return nil }
     return model.nodes.first { $0.id == id }
   }
 
-  // MARK: - Top bar
+  // MARK: - Graph
 
-  private var topBar: some View {
-    HStack(spacing: 10) {
-      HStack(spacing: 8) {
-        Image(systemName: "sparkle.magnifyingglass")
-          .foregroundStyle(.white.opacity(0.7))
-        TextField(text: $model.searchQuery) {
-          Text("GraphSearchPlaceholder")
-        }
-        .textFieldStyle(.plain)
-        .focused($searchFocused)
-        .onSubmit {
-          if let first = model.nodes.first(where: { model.matchedIDs.contains($0.id) }) {
-            model.selectedID = first.id
-            model.focus(on: first.id)
+  private var graph: some View {
+    ZStack {
+      Color(nsColor: .textBackgroundColor)
+
+      GraphCanvasView(model: model)
+
+      if model.hasLoaded && model.nodes.isEmpty {
+        let settling = model.totalClips > 0
+        ContentUnavailableView {
+          Label {
+            Text(settling ? "GraphSettlingTitle" : "GraphEmptyTitle")
+          } icon: {
+            Image(systemName: settling ? "circle.dotted" : "doc.on.clipboard")
+          }
+        } description: {
+          Text(model.status)
+        } actions: {
+          if settling {
+            ProgressView().controlSize(.small)
           }
         }
-        if model.isSearching {
-          ProgressView().controlSize(.small)
-        } else if !model.searchQuery.isEmpty || !model.matchedIDs.isEmpty {
-          Text(String(format: String(localized: "GraphMatchCount"), model.matchedIDs.count))
-            .font(.caption.monospacedDigit())
-            .foregroundStyle(.white.opacity(0.6))
-          Button {
-            model.searchQuery = ""
-          } label: {
-            Image(systemName: "xmark.circle.fill").foregroundStyle(.white.opacity(0.5))
-          }
-          .buttonStyle(.plain)
-          .help(Text("GraphClearSearch"))
-        }
+        .allowsHitTesting(false)
+        .transition(.opacity)
       }
-      .padding(.horizontal, 14)
-      .frame(height: 36)
-      .frame(maxWidth: 440)
-      .glassSurface(Capsule(), interactive: true)
 
+      if let hovered = hoveredNode, hovered.id != model.selectedID {
+        hoverLabel(hovered)
+      }
+    }
+    .clipped()
+  }
+
+  // MARK: - Toolbar
+
+  @ToolbarContentBuilder
+  private var toolbar: some ToolbarContent {
+    ToolbarItem(placement: .principal) {
       Picker(selection: $model.mode) {
-        Label { Text("GraphModeMeaning") } icon: { Image(systemName: "circle.hexagongrid") }.tag(GraphModel.Mode.meaning)
-        Label { Text("GraphModeTime") } icon: { Image(systemName: "hurricane") }.tag(GraphModel.Mode.time)
+        Text("GraphModeMeaning").tag(GraphModel.Mode.meaning)
+        Text("GraphModeTime").tag(GraphModel.Mode.time)
       } label: {
-        EmptyView()
+        Text("GraphModeHelp")
       }
       .pickerStyle(.segmented)
       .labelsHidden()
-      .tint(Aurora.violet)
-      .frame(width: 190)
       .help(Text("GraphModeHelp"))
     }
-    .padding(.horizontal, 84) // clear of the traffic lights
-  }
-
-  // MARK: - Zoom and legend
-
-  private var zoomControls: some View {
-    HStack(spacing: 2) {
-      chromeButton("minus", help: "GraphZoomOut") { model.zoomStep(1 / 1.6) }
-      chromeButton("arrow.up.left.and.down.right.magnifyingglass", help: "GraphFit") { model.fit() }
-      chromeButton("plus", help: "GraphZoomIn") { model.zoomStep(1.6) }
-    }
-    .padding(3)
-    .glassSurface(Capsule())
-  }
-
-  private func chromeButton(_ symbol: String, help: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-      Image(systemName: symbol)
-        .font(.system(size: 12, weight: .semibold))
-        .frame(width: 30, height: 26)
-        .contentShape(Rectangle())
-    }
-    .buttonStyle(.plain)
-    .foregroundStyle(.white.opacity(0.85))
-    .help(Text(help))
-    .accessibilityLabel(Text(help))
-  }
-
-  private var legend: some View {
-    HStack(spacing: 12) {
-      ForEach(model.apps) { app in
-        HStack(spacing: 5) {
-          Circle()
-            .fill(Color(nsColor: GraphPalette.colour(app.colour)))
-            .frame(width: 7, height: 7)
-            .shadow(color: Color(nsColor: GraphPalette.colour(app.colour)), radius: 4)
-          Text(app.name)
-            .lineLimit(1)
-        }
+    ToolbarItem(placement: .primaryAction) {
+      ControlGroup {
+        Button { model.zoomStep(1 / 1.6) } label: { Label { Text("GraphZoomOut") } icon: { Image(systemName: "minus.magnifyingglass") } }
+          .help(Text("GraphZoomOut"))
+        Button { model.fit() } label: { Label { Text("GraphFit") } icon: { Image(systemName: "arrow.up.left.and.down.right.magnifyingglass") } }
+          .help(Text("GraphFit"))
+        Button { model.zoomStep(1.6) } label: { Label { Text("GraphZoomIn") } icon: { Image(systemName: "plus.magnifyingglass") } }
+          .help(Text("GraphZoomIn"))
+      } label: {
+        Text("GraphFit")
       }
     }
-    .font(.system(size: 11, weight: .medium))
-    .foregroundStyle(.white.opacity(0.75))
-    .padding(.horizontal, 12)
-    .frame(height: 32)
-    .glassSurface(Capsule())
-    .accessibilityElement(children: .combine)
   }
 
   // MARK: - Hover
 
   private func hoverLabel(_ node: GraphModel.Node) -> some View {
     let point = model.toScreen(node.position)
-    return VStack(alignment: .leading, spacing: 2) {
+    let flip = point.x > model.viewSize.width - 300
+    return VStack(alignment: .leading, spacing: 1) {
       Text(node.title.isEmpty ? String(localized: "GraphUntitled") : node.title.trimmingCharacters(in: .whitespacesAndNewlines))
         .font(.system(size: 12, weight: .medium))
         .lineLimit(2)
       Text(node.timestamp.formatted(.relative(presentation: .named)))
-        .font(.system(size: 10))
-        .foregroundStyle(.white.opacity(0.6))
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
     }
     .frame(maxWidth: 260, alignment: .leading)
-    .padding(.horizontal, 10)
+    .padding(.horizontal, 9)
     .padding(.vertical, 6)
-    .glassSurface(RoundedRectangle(cornerRadius: 10, style: .continuous))
+    .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
+    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous).strokeBorder(.separator, lineWidth: 0.5))
+    .shadow(color: .black.opacity(0.15), radius: 6, y: 2)
     .fixedSize()
-    // Beside the splat, flipping to its left near the window's right edge.
-    .frame(width: 280, alignment: point.x > model.viewSize.width - 320 ? .trailing : .leading)
+    // Beside the dot, flipping to its left near the right edge.
+    .frame(width: 280, alignment: flip ? .trailing : .leading)
     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    .offset(x: point.x > model.viewSize.width - 320 ? point.x - 294 : point.x + 14, y: point.y - 22)
+    .offset(x: flip ? point.x - 294 : point.x + 14, y: point.y - 20)
     .allowsHitTesting(false)
   }
 
-  // MARK: - Detail
+  // MARK: - Inspector
 
-  private func detailCard(_ clip: GraphModel.SelectedClip) -> some View {
-    VStack(alignment: .leading, spacing: 0) {
-      HStack(alignment: .top, spacing: 10) {
-        if let icon = GraphModel.applicationIcon(for: clip.app) {
-          Image(nsImage: icon)
-            .resizable()
-            .frame(width: 28, height: 28)
-        }
-        VStack(alignment: .leading, spacing: 2) {
-          Text(clip.title.isEmpty ? String(localized: "GraphUntitled") : clip.title.trimmingCharacters(in: .whitespacesAndNewlines))
-            .font(.system(size: 13, weight: .semibold))
-            .lineLimit(3)
-          if let app = clip.app {
-            Text(GraphModel.applicationName(for: app))
-              .font(.caption)
-              .foregroundStyle(.white.opacity(0.6))
+  @ViewBuilder
+  private var inspector: some View {
+    if let clip = model.selected {
+      detail(clip)
+    } else {
+      ProgressView()
+        .controlSize(.small)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+  }
+
+  private func detail(_ clip: GraphModel.SelectedClip) -> some View {
+    VStack(spacing: 0) {
+      ScrollView {
+        VStack(alignment: .leading, spacing: 14) {
+          HStack(alignment: .top, spacing: 10) {
+            if let icon = GraphModel.applicationIcon(for: clip.app) {
+              Image(nsImage: icon)
+                .resizable()
+                .frame(width: 32, height: 32)
+            }
+            VStack(alignment: .leading, spacing: 2) {
+              Text(clip.title.isEmpty ? String(localized: "GraphUntitled") : clip.title.trimmingCharacters(in: .whitespacesAndNewlines))
+                .font(.headline)
+                .lineLimit(3)
+                .textSelection(.enabled)
+              if let app = clip.app {
+                Text(GraphModel.applicationName(for: app))
+                  .font(.subheadline)
+                  .foregroundStyle(.secondary)
+              }
+            }
           }
-        }
-        Spacer(minLength: 0)
-        Button {
-          model.selectedID = nil
-        } label: {
-          Image(systemName: "xmark")
-            .font(.system(size: 10, weight: .bold))
-            .frame(width: 22, height: 22)
-            .contentShape(Circle())
-        }
-        .buttonStyle(.plain)
-        .foregroundStyle(.white.opacity(0.6))
-        .help(Text("GraphCloseDetail"))
-        .accessibilityLabel(Text("GraphCloseDetail"))
-      }
-      .padding(14)
 
-      // Hug short clips; scroll long ones.
-      ViewThatFits(in: .vertical) {
-        detailBody(clip)
-        ScrollView { detailBody(clip) }
-          .scrollIndicators(.automatic)
+          detailBody(clip)
+
+          VStack(alignment: .leading, spacing: 5) {
+            metadata("clock", Text(clip.timestamp.formatted(date: .abbreviated, time: .shortened)))
+            if clip.copyCount > 1 {
+              metadata("repeat", Text(String(format: String(localized: "GraphCopiedTimes"), clip.copyCount)))
+              metadata("calendar", Text(String(format: String(localized: "GraphFirstCopied"),
+                                               clip.firstCopied.formatted(date: .abbreviated, time: .omitted))))
+            }
+            metadata(clip.isHot ? "list.bullet.rectangle" : "archivebox",
+                     Text(clip.isHot ? "GraphInPopup" : "GraphInArchive"))
+          }
+          .font(.callout)
+          .foregroundStyle(.secondary)
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
       }
 
-      VStack(alignment: .leading, spacing: 4) {
-        metadata("clock", Text(clip.timestamp.formatted(date: .abbreviated, time: .shortened)))
-        if clip.copyCount > 1 {
-          metadata("repeat", Text(String(format: String(localized: "GraphCopiedTimes"), clip.copyCount))
-            + Text(verbatim: " · ")
-            + Text(String(format: String(localized: "GraphFirstCopied"),
-                          clip.firstCopied.formatted(date: .abbreviated, time: .omitted))))
-        }
-        metadata(clip.isHot ? "list.bullet.rectangle" : "archivebox",
-                 Text(clip.isHot ? "GraphInPopup" : "GraphInArchive"))
-      }
-      .font(.caption)
-      .foregroundStyle(.white.opacity(0.6))
-      .padding(.horizontal, 14)
-      .padding(.top, 10)
+      Divider()
 
       HStack(spacing: 8) {
         Button {
           model.copySelection()
-          withAnimation(.easeOut(duration: 0.2)) { copiedFlash = true }
+          withAnimation(.easeOut(duration: 0.15)) { copiedFlash = true }
           Task {
             try? await Task.sleep(for: .seconds(1.2))
-            withAnimation(.easeIn(duration: 0.3)) { copiedFlash = false }
+            withAnimation(.easeIn(duration: 0.2)) { copiedFlash = false }
           }
         } label: {
           Label {
@@ -300,14 +242,13 @@ struct GraphView: View {
           .frame(maxWidth: .infinity)
         }
         .keyboardShortcut(.return, modifiers: [])
-        .modifier(ProminentGlassButton())
+        .buttonStyle(.borderedProminent)
 
         Button {
           model.showSimilar()
         } label: {
           Image(systemName: "point.3.connected.trianglepath.dotted")
         }
-        .modifier(GlassButton())
         .disabled(model.neighbourIDs.isEmpty)
         .help(Text("GraphShowSimilar"))
         .accessibilityLabel(Text("GraphShowSimilar"))
@@ -317,116 +258,49 @@ struct GraphView: View {
         } label: {
           Image(systemName: "trash")
         }
-        .modifier(GlassButton())
         .help(Text("GraphDelete"))
         .accessibilityLabel(Text("GraphDelete"))
       }
       .controlSize(.large)
-      .padding(14)
+      .padding(12)
     }
-    .glassSurface(RoundedRectangle(cornerRadius: 22, style: .continuous))
   }
 
   private func detailBody(_ clip: GraphModel.SelectedClip) -> some View {
-    VStack(alignment: .leading, spacing: 12) {
+    VStack(alignment: .leading, spacing: 10) {
       if let image = clip.image {
         Image(nsImage: image)
           .resizable()
           .aspectRatio(contentMode: .fit)
-          .frame(maxHeight: 200)
-          .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+          .frame(maxHeight: 240)
+          .clipShape(RoundedRectangle(cornerRadius: 6))
+          .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator, lineWidth: 0.5))
       }
       if let text = clip.text, !text.isEmpty {
         Text(text.shortened(to: 4_000))
           .font(.system(size: 12, design: .monospaced))
-          .foregroundStyle(.white.opacity(0.88))
           .textSelection(.enabled)
           .frame(maxWidth: .infinity, alignment: .leading)
           .padding(10)
-          .background(.black.opacity(0.22), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+          .background(.quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 6))
       }
     }
-    .padding(.horizontal, 14)
   }
 
   private func metadata(_ symbol: String, _ text: Text) -> some View {
-    HStack(spacing: 6) {
-      Image(systemName: symbol).frame(width: 14)
-      text
-    }
+    Label { text } icon: { Image(systemName: symbol) }
   }
 }
 
-/// The night sky behind the map: deep indigo with the icon's aurora barely glowing at the
-/// edges, so the splats have something to be light against.
-private struct Backdrop: View {
-  var body: some View {
-    ZStack {
-      Aurora.night
-      RadialGradient(colors: [Aurora.indigo.opacity(0.9), .clear], center: .center, startRadius: 0, endRadius: 700)
-      GeometryReader { geometry in
-        let size = geometry.size
-        ZStack {
-          Ellipse().fill(Aurora.violet.opacity(0.28))
-            .frame(width: size.width * 0.7, height: size.height * 0.5)
-            .position(x: size.width * 0.15, y: size.height * 1.0)
-          Ellipse().fill(Aurora.magenta.opacity(0.18))
-            .frame(width: size.width * 0.6, height: size.height * 0.45)
-            .position(x: size.width * 0.9, y: size.height * 0.95)
-          Ellipse().fill(Color(.displayP3, red: 0.30, green: 0.40, blue: 1.0).opacity(0.14))
-            .frame(width: size.width * 0.55, height: size.height * 0.4)
-            .position(x: size.width * 0.8, y: size.height * 0.05)
-        }
-        .blur(radius: 90)
-      }
-    }
-    .ignoresSafeArea()
-    .drawingGroup()
-  }
-}
+/// ⌘F into the toolbar's search field, where the system lets an app ask for it.
+private struct SearchFocus: ViewModifier {
+  var focused: FocusState<Bool>.Binding
 
-private struct EmptyMap: View {
-  let settling: Bool
-  let status: String
-
-  var body: some View {
-    VStack(spacing: 14) {
-      Image(nsImage: NSApp.applicationIconImage)
-        .resizable()
-        .frame(width: 96, height: 96)
-        .shadow(color: Aurora.magenta.opacity(0.5), radius: 30)
-      Text(settling ? "GraphSettlingTitle" : "GraphEmptyTitle")
-        .font(.title3.weight(.semibold))
-      if settling {
-        ProgressView().controlSize(.small)
-      }
-      Text(status)
-        .font(.callout)
-        .foregroundStyle(.white.opacity(0.6))
-        .multilineTextAlignment(.center)
-        .frame(maxWidth: 360)
-    }
-    .allowsHitTesting(false)
-  }
-}
-
-/// Glass buttons where available; the bordered styles otherwise.
-private struct GlassButton: ViewModifier {
   func body(content: Content) -> some View {
-    if #available(macOS 26.0, *) {
-      content.buttonStyle(.glass)
+    if #available(macOS 15.0, *) {
+      content.searchFocused(focused)
     } else {
-      content.buttonStyle(.bordered)
-    }
-  }
-}
-
-private struct ProminentGlassButton: ViewModifier {
-  func body(content: Content) -> some View {
-    if #available(macOS 26.0, *) {
-      content.buttonStyle(.glassProminent).tint(Aurora.violet)
-    } else {
-      content.buttonStyle(.borderedProminent).tint(Aurora.violet)
+      content
     }
   }
 }
