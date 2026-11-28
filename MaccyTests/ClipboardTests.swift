@@ -5,7 +5,8 @@ import Defaults
 // swiftlint:disable type_body_length
 class ClipboardTests: XCTestCase {
   let clipboard = Clipboard.shared
-  let pasteboard = NSPasteboard.general
+  // Matches the private pasteboard Clipboard uses under XCTest; see Clipboard.swift.
+  let pasteboard = NSPasteboard(name: NSPasteboard.Name("com.mano.dejavu.unittests"))
   let image = NSImage(named: "NSInfo")!
   let coloredString = NSAttributedString(string: "foo",
                                          attributes: [.foregroundColor: NSColor.red])

@@ -17,6 +17,12 @@ class Clipboard {
     if AppDelegate.isTesting, let name = UserDefaults.standard.string(forKey: "DejaVuPasteboard") {
       return NSPasteboard(name: NSPasteboard.Name(name))
     }
+    // Unit tests copy and clear constantly. Doing that on the real clipboard clobbers
+    // whatever the developer had copied and feeds test strings to every clipboard manager
+    // on the machine, so they get a pasteboard of their own.
+    if ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil {
+      return NSPasteboard(name: NSPasteboard.Name("com.mano.dejavu.unittests"))
+    }
     #endif
     return NSPasteboard.general
   }()

@@ -13,7 +13,13 @@ struct GraphCanvasView: View {
   var body: some View {
     TimelineView(.animation(minimumInterval: nil, paused: !model.isAnimating)) { timeline in
       Canvas(opaque: false, colorMode: .nonLinear, rendersAsynchronously: false) { context, size in
+        #if DEBUG
+        let started = CFAbsoluteTimeGetCurrent()
         draw(in: &context, size: size)
+        FrameStats.record(CFAbsoluteTimeGetCurrent() - started, nodes: model.nodes.count)
+        #else
+        draw(in: &context, size: size)
+        #endif
       }
       .onChange(of: timeline.date) { _, now in
         model.step(to: now)
@@ -61,6 +67,14 @@ struct GraphCanvasView: View {
     let zoom = model.zoom
     let core = min(max(3.6 * pow(zoom, 0.6), 2.8), 18)
     let crowding = min(max((300 / Double(max(onScreen, 1))).squareRoot(), 0.3), 0.9)
+    // A splat should be about as wide as the room its clip has. The separation pass gives
+    // each clip roughly equal room, so that room — in screen points — sets the ceiling: a
+    // dense archive draws fine points that resolve into clouds, and zooming in grows them.
+    let mapArea = model.worldBounds.width * model.worldBounds.height * model.scale * model.scale
+    let room = (mapArea * 0.07 / Double(max(nodes.count, 1))).squareRoot()
+    let ceiling = max(3.0, room * 1.5)
+    let baseExtent = min(core * 4.4, ceiling)
+    let baseOpacity = baseExtent < core * 4.4 ? 0.6 : 0.5 * crowding
     // Matches get their own crowding: forty highlighted clips in one cluster must still
     // read as forty points, not one white flare.
     var visibleMatches = 0
@@ -96,8 +110,8 @@ struct GraphCanvasView: View {
       guard visible.contains(point) else { continue }
       let node = nodes[index]
       let isMatch = model.matchedIDs.contains(node.id)
-      var opacity = 0.5 * crowding
-      var extent = core * 4.4
+      var opacity = baseOpacity
+      var extent = baseExtent
       if searching {
         opacity = isMatch ? 0.9 * matchCrowding : 0.06
         if isMatch { extent *= 1.15 }
@@ -139,7 +153,9 @@ struct GraphCanvasView: View {
   /// Titles appear as you zoom in: none on the overview, then the clips nearest the centre
   /// of attention, placed greedily so no two labels overlap.
   private func drawLabels(in context: inout GraphicsContext, nodes: [GraphModel.Node], screen: [CGPoint], visible: CGRect) {
-    guard model.zoom > 2.6 else { return }
+    // Not while moving: laying out text is the most expensive thing on the canvas, and
+    // labels are unreadable mid-glide anyway.
+    guard model.zoom > 2.6, !model.isAnimating else { return }
     let centre = CGPoint(x: visible.midX, y: visible.midY)
     let searching = !model.matchedIDs.isEmpty
     var candidates: [(index: Int, priority: CGFloat)] = []
@@ -390,3 +406,30 @@ struct GraphEventView: NSViewRepresentable {
     }
   }
 }
+
+#if DEBUG
+/// Draw-time statistics for the map, written to the app's temporary directory so a
+/// script can check for dropped frames without attaching Instruments.
+@MainActor
+enum FrameStats {
+  private static var samples: [Double] = []
+
+  static func record(_ seconds: Double, nodes: Int) {
+    samples.append(seconds * 1_000)
+    guard samples.count >= 60 else { return }
+    let sorted = samples.sorted()
+    let line = String(format: "nodes=%d frames=%d mean=%.2fms p95=%.2fms max=%.2fms\n",
+                      nodes, sorted.count, sorted.reduce(0, +) / Double(sorted.count),
+                      sorted[Int(Double(sorted.count) * 0.95)], sorted.last ?? 0)
+    samples.removeAll()
+    let url = URL(fileURLWithPath: NSTemporaryDirectory()).appendingPathComponent("dejavu-frames.log")
+    if let handle = try? FileHandle(forWritingTo: url) {
+      handle.seekToEndOfFile()
+      handle.write(Data(line.utf8))
+      try? handle.close()
+    } else {
+      try? Data(line.utf8).write(to: url)
+    }
+  }
+}
+#endif

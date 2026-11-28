@@ -125,9 +125,10 @@ final class MaintenanceCoordinator {
       }
     }
 
+    let layoutVersion = (try? store.currentLayoutVersion()) ?? 0
     let placed = await embedAndPlace()
     placedSinceRelayout += placed
-    if placed > 0 {
+    if placed > 0 || ((try? store.currentLayoutVersion()) ?? 0) != layoutVersion {
       NotificationCenter.default.post(name: .archiveLayoutChanged, object: nil)
     }
 
@@ -137,19 +138,22 @@ final class MaintenanceCoordinator {
   }
 
   /// Embeds what is pending and puts it on the map. Returns how many clips were placed.
+  ///
+  /// Placement is incremental — new clips land beside their neighbours and nothing else
+  /// moves — unless the map is empty or a large share of the archive is unplaced (after an
+  /// import, or a model change), in which case a full layout is both faster and far better.
   private func embedAndPlace() async -> Int {
     let store = store
     let logger = logger
     let floor = Embedders.text.similarityFloor
     let imageFloor = Embedders.image.similarityFloor
-    return await Task.detached(priority: .utility) { () -> Int in
+    let result = await Task.detached(priority: .utility) { () -> (placed: Int, backlog: Bool, rebuilt: Bool) in
       do {
         // A time budget rather than a batch count: the sentence model is fast enough that
-        // a few hundred clips fit comfortably, and an imported backlog drains in a handful
-        // of passes instead of hundreds of two-minute ticks.
-        let deadline = Date().addingTimeInterval(4)
+        // a few hundred clips fit comfortably in one pass.
+        let deadline = Date().addingTimeInterval(3)
         let pipeline = EmbeddingPipeline(store: store, embedder: Embedders.text)
-        let result = try await pipeline.drain(shouldContinue: { Date() < deadline })
+        let text = try await pipeline.drain(shouldContinue: { Date() < deadline })
         var visual = VisualBatchResult()
         while Date() < deadline {
           let batch = try store.processVisualBatch(embedder: Embedders.image)
@@ -157,24 +161,43 @@ final class MaintenanceCoordinator {
           visual.failed += batch.failed
           if batch.processed == 0 { break }
         }
-        if result.processed > 0 || visual.embedded > 0 {
+        if text.processed > 0 || visual.embedded > 0 {
           logger.info("""
-            Embedded \(result.embedded) texts (\(result.reusedFromNeighbour) reused, \
-            \(result.skippedStructured) structured, \(result.failed) failed), \(visual.embedded) images
+            Embedded \(text.embedded) texts (\(text.reusedFromNeighbour) reused, \
+            \(text.skippedStructured) structured, \(text.failed) failed), \(visual.embedded) images
             """)
         }
+        let backlog = try store.pendingEmbeddingCount() > 0 || store.pendingVisualCount() > 0
 
         let builder = GraphBuilder(store: store, similarityFloor: floor, visualFloor: imageFloor)
-        var placed = 0
-        for clipID in try store.unplacedClipIDs(limit: 256) where Date() < deadline.addingTimeInterval(4) {
-          if try builder.placeNewClip(clipID) != nil { placed += 1 }
+        let unplaced = try store.unplacedClipIDs(limit: 100_000)
+        guard !unplaced.isEmpty else { return (0, backlog, false) }
+        let placedAlready = try store.layout().count
+        if !backlog, placedAlready == 0 || unplaced.count > max(150, placedAlready / 4) {
+          let rebuilt = try builder.rebuild()
+          logger.info("Laid out \(rebuilt.nodes) clips from scratch")
+          return (unplaced.count, backlog, true)
         }
-        return placed
+        // While a backlog is still embedding, place only the clips whose neighbours are
+        // already on the map; the full layout follows once the backlog is done.
+        if placedAlready == 0 { return (0, backlog, false) }
+        return (try builder.placeNewClips(Array(unplaced.prefix(2_000))), backlog, false)
       } catch {
         logger.error("Embedding pass failed: \(String(reflecting: error))")
-        return 0
+        return (0, false, false)
       }
     }.value
+
+    if result.rebuilt {
+      lastRelayout = Date()
+      placedSinceRelayout = 0
+      needsRelayout = false
+    }
+    // A backlog drains back to back rather than waiting for the heartbeat.
+    if result.backlog {
+      rerunRequested = true
+    }
+    return result.rebuilt ? 0 : result.placed
   }
 
   private func relayoutIfDue() async {

@@ -177,7 +177,8 @@ enum DemoArchive {
     var cursor = now.addingTimeInterval(-60 * 20)
     var sessionIndex = 0
     var used = Set<String>()
-    while cursor > now.addingTimeInterval(-60 * 60 * 24 * 270) && seeded < 420 {
+    let target = max(UserDefaults.standard.integer(forKey: "DejaVuSeedCount"), 420)
+    while cursor > now.addingTimeInterval(-60 * 60 * 24 * 270 * Double(max(target / 420, 1))) && seeded < target {
       let theme = themes[(sessionIndex * 5 + Int.random(in: 0..<3, using: &generator)) % themes.count]
       let count = Int.random(in: 2...7, using: &generator)
       var time = cursor
@@ -186,7 +187,12 @@ enum DemoArchive {
         let themeIndex = themes.firstIndex { $0.apps == theme.apps && $0.clips == theme.clips } ?? 0
         var body = useStructured ? structured.randomElement(using: &generator)! : theme.clips.randomElement(using: &generator)!
         if used.contains(body) { body = variant(of: themeIndex, using: &generator) }
-        guard used.insert(body).inserted else { continue }
+        // Past the hand-written variety, allow repeats with a distinguishing suffix so a
+        // large performance seed still has distinct clips.
+        if !used.insert(body).inserted {
+          body += " #\(seeded)"
+          used.insert(body)
+        }
         let app = theme.apps.randomElement(using: &generator)
         insert(store, text: body, app: app, at: time)
         seeded += 1

@@ -207,6 +207,56 @@ public struct GraphBuilder: Sendable {
     return point
   }
 
+  /// Places many clips at once against the existing map. The same rules as
+  /// `placeNewClip`, but every vector is read and dequantised once for the whole batch
+  /// rather than once per clip, which is the difference between milliseconds and minutes
+  /// after an import.
+  @discardableResult
+  public func placeNewClips(_ clipIDs: [Int64]) throws -> Int {
+    guard !clipIDs.isEmpty else { return 0 }
+    var existing = try store.layout()
+    let pending = Set(clipIDs)
+    let textVectors = try store.allVectors(kind: .text)
+    let visualVectors = try store.allVectors(kind: .visual)
+    let textByID = Dictionary(textVectors.map { ($0.clipID, $0) }, uniquingKeysWith: { lhs, _ in lhs })
+    let visualByID = Dictionary(visualVectors.map { ($0.clipID, $0) }, uniquingKeysWith: { lhs, _ in lhs })
+    // Anchor only to clips already on the map: placing against a clip that is itself
+    // still waiting would chain guesses together.
+    let textMatrix = VectorMatrix(vectors: textVectors.filter { existing[$0.clipID] != nil })
+    let visualMatrix = VectorMatrix(vectors: visualVectors.filter { existing[$0.clipID] != nil })
+    let textCodes = textVectors.filter { existing[$0.clipID] != nil }.map { (clipID: $0.clipID, code: $0.binary) }
+    let visualCodes = visualVectors.filter { existing[$0.clipID] != nil }.map { (clipID: $0.clipID, code: $0.binary) }
+    let vectored = Set(textByID.keys).union(visualByID.keys)
+    let anchors = try temporalAnchors(vectored: vectored).filter { pending.contains($0.source) || pending.contains($0.target) }
+    let version = try store.currentLayoutVersion()
+
+    var placed: [Int64: LayoutPoint] = [:]
+    for clipID in clipIDs {
+      var neighbours: [Neighbour] = []
+      if let vector = textByID[clipID], textMatrix.count > 0 {
+        neighbours = KNN.search(query: Self.restored(vector), binaryCodes: textCodes, matrix: textMatrix, limit: k)
+          .filter { $0.id != clipID && $0.similarity >= similarityFloor }
+      } else if let vector = visualByID[clipID], visualMatrix.count > 0 {
+        neighbours = KNN.search(query: Self.restored(vector), binaryCodes: visualCodes, matrix: visualMatrix, limit: k)
+          .filter { $0.id != clipID && $0.similarity >= visualFloor }
+      } else if textByID[clipID] == nil, visualByID[clipID] == nil {
+        neighbours = anchors
+          .filter { $0.source == clipID || $0.target == clipID }
+          .map { Neighbour(id: $0.source == clipID ? $0.target : $0.source, similarity: $0.weight) }
+        if neighbours.isEmpty { continue }
+      }
+      let point = LayoutOptimizer.placeNewPoint(neighbours: neighbours, existing: existing, seed: UInt64(bitPattern: clipID))
+      placed[clipID] = point
+      existing[clipID] = point
+    }
+    try store.saveLayout(placed, version: version)
+    return placed.count
+  }
+
+  private static func restored(_ vector: ClipVector) -> [Float] {
+    Quantizer.normalize(QuantizedVector(values: vector.int8, scale: vector.scale, offset: vector.offset).dequantized())
+  }
+
   private func nearest(to vector: ClipVector, kind: VectorKind, floor: Float, excluding clipID: Int64) throws -> [Neighbour] {
     let matrix = VectorMatrix(vectors: try store.allVectors(kind: kind).filter { $0.clipID != clipID })
     guard matrix.count > 0 else { return [] }

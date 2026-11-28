@@ -20,7 +20,7 @@ struct GraphView: View {
         .ignoresSafeArea()
 
       if model.hasLoaded && model.nodes.isEmpty {
-        EmptyMap(status: model.status)
+        EmptyMap(settling: model.totalClips > 0, status: model.status)
           .transition(.opacity)
       }
 
@@ -386,6 +386,7 @@ private struct Backdrop: View {
 }
 
 private struct EmptyMap: View {
+  let settling: Bool
   let status: String
 
   var body: some View {
@@ -394,8 +395,11 @@ private struct EmptyMap: View {
         .resizable()
         .frame(width: 96, height: 96)
         .shadow(color: Aurora.magenta.opacity(0.5), radius: 30)
-      Text("GraphEmptyTitle")
+      Text(settling ? "GraphSettlingTitle" : "GraphEmptyTitle")
         .font(.title3.weight(.semibold))
+      if settling {
+        ProgressView().controlSize(.small)
+      }
       Text(status)
         .font(.callout)
         .foregroundStyle(.white.opacity(0.6))

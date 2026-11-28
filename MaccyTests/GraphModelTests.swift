@@ -52,7 +52,7 @@ class GraphModelTests: XCTestCase {
     try await buildGraph()
 
     let model = GraphModel(store: store, embedder: HashingEmbedder())
-    model.load()
+    await model.reload()
 
     XCTAssertEqual(model.nodes.count, 4)
     XCTAssertTrue(model.nodes.allSatisfy { $0.position.x.isFinite && $0.position.y.isFinite })
@@ -67,7 +67,7 @@ class GraphModelTests: XCTestCase {
     try await buildGraph()
 
     let model = GraphModel(store: store, embedder: HashingEmbedder())
-    model.load()
+    await model.reload()
     let nodeCount = model.nodes.count
 
     model.searchQuery = "certificate"
@@ -82,15 +82,48 @@ class GraphModelTests: XCTestCase {
     XCTAssertNotNil(model.queryPosition)
   }
 
+  func testTimeModeSpiralsNewestToTheCentre() async throws {
+    let base = Date(timeIntervalSince1970: 1_700_000_000)
+    for index in 0..<12 {
+      // Twelve sessions, a day apart.
+      try insert("note number \(index) about something", at: base.addingTimeInterval(Double(index) * 86_400))
+    }
+    try await buildGraph()
+    let model = GraphModel(store: store, embedder: HashingEmbedder())
+    await model.reload()
+    let positions = GraphModel.spiralLayout(of: model.nodes)
+    XCTAssertEqual(positions.count, model.nodes.count)
+    let newest = try XCTUnwrap(model.nodes.max { $0.timestamp < $1.timestamp })
+    let oldest = try XCTUnwrap(model.nodes.min { $0.timestamp < $1.timestamp })
+    let distance = { (point: CGPoint) in hypot(point.x, point.y) }
+    XCTAssertLessThan(distance(positions[newest.id]!), distance(positions[oldest.id]!))
+  }
+
+  func testZoomKeepsThePointUnderTheCursorFixed() async throws {
+    try insert("one clip")
+    try insert("another clip entirely")
+    try await buildGraph()
+    let model = GraphModel(store: store, embedder: HashingEmbedder())
+    model.viewSize = CGSize(width: 800, height: 600)
+    await model.reload()
+    let cursor = CGPoint(x: 210, y: 140)
+    let before = model.toWorld(cursor)
+    model.zoom(by: 2.5, at: cursor)
+    let after = model.toWorld(cursor)
+    XCTAssertEqual(before.x, after.x, accuracy: 1e-9)
+    XCTAssertEqual(before.y, after.y, accuracy: 1e-9)
+  }
+
   func testSelectionLoadsContentOnDemand() async throws {
     let id = try insert("a very specific sentence about invoices and postage")
     try await buildGraph()
 
     let model = GraphModel(store: store, embedder: HashingEmbedder())
-    model.load()
+    await model.reload()
     XCTAssertNil(model.selected)
 
     model.selectedID = id
+    await model.selectionLoaded()
     let selected = try XCTUnwrap(model.selected)
     XCTAssertEqual(selected.id, id)
     XCTAssertEqual(selected.text, "a very specific sentence about invoices and postage")
@@ -105,12 +138,12 @@ class GraphModelTests: XCTestCase {
     try await buildGraph()
 
     let model = GraphModel(store: store, embedder: HashingEmbedder())
-    model.load()
+    await model.reload()
     XCTAssertEqual(model.nodes.count, 3)
 
     // Restrict to the tail of the span.
     model.rangeStart = 0.9
-    model.load()
+    await model.reload()
     XCTAssertEqual(model.nodes.count, 1)
     XCTAssertTrue(model.nodes[0].title.contains("grocery"))
   }
