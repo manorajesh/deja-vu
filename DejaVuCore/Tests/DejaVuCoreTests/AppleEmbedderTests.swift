@@ -190,3 +190,48 @@ private func awaitSync<T: Sendable>(_ body: @escaping @Sendable () async throws 
   semaphore.wait()
   return try result.get()
 }
+
+@Suite("Display separation")
+struct SeparationTests {
+  @Test("coincident points are pulled apart, deterministically, without moving far")
+  func separatesStacks() {
+    var points = (0..<40).map { _ in LayoutPoint(x: 0, y: 0) }
+    points += (0..<40).map { index in LayoutPoint(x: 20 + Double(index % 7), y: 20 + Double(index / 7)) }
+    let once = LayoutSeparation.separate(points)
+    let twice = LayoutSeparation.separate(points)
+    #expect(once == twice)
+    // The stack at the origin is no longer a single point...
+    let stack = once.prefix(40)
+    let distinct = Set(stack.map { "\(($0.x * 1000).rounded()),\(($0.y * 1000).rounded())" })
+    #expect(distinct.count == 40)
+    // ...and stays near where the layout put it.
+    #expect(stack.allSatisfy { hypot($0.x, $0.y) < 5 })
+  }
+}
+
+@Suite("Batch placement")
+struct BatchPlacementTests {
+  @Test("placing many clips at once matches the map's structure")
+  func placesBatch() throws {
+    let dir = TempDirectory()
+    let store = try ArchiveStore(directory: dir.url, keyStore: InMemoryKeyStore())
+    let base = Date(timeIntervalSince1970: 10_000)
+    let bodies = ["tls certificate expired", "certificate expired again in tls", "oat milk and bread", "bread and oat milk list"]
+    for (offset, body) in bodies.enumerated() {
+      try store.insert(NewClip(contents: [text(body)], lastCopiedAt: base.addingTimeInterval(Double(offset) * 4_000)))
+    }
+    _ = try awaitSync { try await EmbeddingPipeline(store: store, embedder: HashingEmbedder()).drain() }
+    let builder = GraphBuilder(store: store, k: 3, similarityFloor: 0.05)
+    try builder.rebuild()
+
+    var fresh: [Int64] = []
+    for body in ["tls certificate expired today", "oat milk, bread, eggs"] {
+      fresh.append(try store.insert(NewClip(contents: [text(body)], lastCopiedAt: base.addingTimeInterval(50_000))))
+    }
+    _ = try awaitSync { try await EmbeddingPipeline(store: store, embedder: HashingEmbedder()).drain() }
+    #expect(try builder.placeNewClips(fresh) == 2)
+    let layout = try store.layout()
+    #expect(fresh.allSatisfy { layout[$0] != nil })
+    #expect(try store.unplacedClipIDs(limit: 10).isEmpty)
+  }
+}
