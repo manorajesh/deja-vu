@@ -12,7 +12,9 @@ enum MenuIcon: String, CaseIterable, Identifiable, Defaults.Serializable {
   var image: NSImage {
     switch self {
     case .maccy:
-      return NSImage(named: .maccyStatusBar)!
+      // The raw value stays "maccy" so existing preferences keep working; the icon is
+      // déjà-vu's own, drawn in code.
+      return MainActor.assumeIsolated { MenuBarEcho.image() }
     case .clipboard:
       return NSImage(named: .clipboard)!
     case .scissors:
