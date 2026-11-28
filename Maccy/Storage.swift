@@ -88,9 +88,20 @@ final class Storage: @unchecked Sendable {
 
   private var pinsDefaultsKey: String { "pinAssignments" }
 
+  /// Pins are keyed by archive row id, so a test run's throwaway archive must never share
+  /// them with the real one: its ids would land on unrelated real clips.
+  private var pinsDefaults: UserDefaults {
+    #if DEBUG
+    if AppDelegate.isTesting {
+      return UserDefaults(suiteName: Defaults.Keys.testingSuiteName) ?? .standard
+    }
+    #endif
+    return .standard
+  }
+
   private func loadPins() {
     pinsLock.lock(); defer { pinsLock.unlock() }
-    guard let stored = UserDefaults.standard.dictionary(forKey: pinsDefaultsKey) as? [String: String] else {
+    guard let stored = pinsDefaults.dictionary(forKey: pinsDefaultsKey) as? [String: String] else {
       return
     }
     pinsByClip = stored.reduce(into: [:]) { result, entry in
@@ -103,7 +114,7 @@ final class Storage: @unchecked Sendable {
     let stored = pinsByClip.reduce(into: [String: String]()) { result, entry in
       result[String(entry.key)] = entry.value
     }
-    UserDefaults.standard.set(stored, forKey: pinsDefaultsKey)
+    pinsDefaults.set(stored, forKey: pinsDefaultsKey)
   }
 
   func pin(forClip clipID: Int64) -> String? {

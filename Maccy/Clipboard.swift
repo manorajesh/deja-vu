@@ -10,7 +10,16 @@ class Clipboard {
   private var onNewCopyHooks: [OnNewCopyHook] = []
   var changeCount: Int
 
-  private let pasteboard = NSPasteboard.general
+  private let pasteboard: NSPasteboard = {
+    #if DEBUG
+    // For exercising the app by hand without touching the real clipboard — or the
+    // clipboard history of any other app that watches it.
+    if AppDelegate.isTesting, let name = UserDefaults.standard.string(forKey: "DejaVuPasteboard") {
+      return NSPasteboard(name: NSPasteboard.Name(name))
+    }
+    #endif
+    return NSPasteboard.general
+  }()
 
   private var timer: Timer?
 
@@ -111,6 +120,11 @@ class Clipboard {
 
   // Based on https://github.com/Clipy/Clipy/blob/develop/Clipy/Sources/Services/PasteService.swift.
   func paste() {
+    #if DEBUG
+    // With a private pasteboard, a synthesised ⌘V would paste the *real* clipboard into
+    // whatever app is in front. Never do that from a test run.
+    if pasteboard != NSPasteboard.general { return }
+    #endif
     Accessibility.check()
 
     // Add flag that left/right modifier key has been pressed.
