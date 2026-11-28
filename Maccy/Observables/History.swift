@@ -238,6 +238,9 @@ class History: ItemsContainer { // swiftlint:disable:this type_body_length
       try? insertIntoStorage(item)
     }
     MaintenanceCoordinator.shared.clipAdded()
+    if !item.fromMaccy {
+      NotificationCenter.default.post(name: .clipCaptured, object: nil)
+    }
 
     // Remove exceeding items. Do this after the item is added to avoid removing something
     // if a duplicate was found as then the size already stayed the same.

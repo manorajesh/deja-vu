@@ -52,6 +52,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     // an authorization prompt or a locked keychain; that is tolerable at launch and is not
     // tolerable in the middle of rendering the popup.
     _ = Storage.shared
+    #if DEBUG
+    if DemoArchive.isRequested {
+      DemoArchive.seedIfEmpty(Storage.shared.archive)
+    }
+    DebugAutomation.start()
+    #endif
 
     // Bridge FloatingPanel via AppDelegate.
     AppState.shared.appDelegate = self
@@ -80,6 +86,13 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     Task {
       for await value in Defaults.updates(.menuIcon, initial: false) {
         statusItem.button?.image = value.image
+      }
+    }
+
+    NotificationCenter.default.addObserver(forName: .clipCaptured, object: nil, queue: .main) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self, Defaults[.menuIcon] == .maccy, !self.isStatusItemDisabled else { return }
+        MenuBarEcho.playCapture(on: self.statusItem.button)
       }
     }
 

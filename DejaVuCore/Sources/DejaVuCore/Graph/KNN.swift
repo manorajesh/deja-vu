@@ -4,6 +4,11 @@ import Foundation
 public struct Neighbour: Sendable, Equatable {
   public let id: Int64
   public let similarity: Float
+
+  public init(id: Int64, similarity: Float) {
+    self.id = id
+    self.similarity = similarity
+  }
 }
 
 /// One undirected edge of the similarity graph.

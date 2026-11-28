@@ -163,6 +163,12 @@
 		F18F166970893C503065D056 /* View+ButtonAction.swift in Sources */ = {isa = PBXBuildFile; fileRef = EB2945CD7912BE7C7D330C27 /* View+ButtonAction.swift */; };
 		FFFC00000000000000000001 /* String+UnsafeForTitleLayout.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFFC00000000000000000002 /* String+UnsafeForTitleLayout.swift */; };
 		FFFC00000000000000000003 /* UnsafeForTitleLayoutTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = FFFC00000000000000000004 /* UnsafeForTitleLayoutTests.swift */; };
+		DF0B1A5DC246201C963660F7 /* MenuBarEcho.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF605C934416C6E0F18E91AC /* MenuBarEcho.swift */; };
+		DF1E79573679EE4878904F50 /* GraphCanvasView.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFBE88D0312F844572EDD68C /* GraphCanvasView.swift */; };
+		DF174E6A5D60051DB6CBBF58 /* GraphTimeline.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF779057C02316AA7566AD14 /* GraphTimeline.swift */; };
+		DF75FC731EFB350BC9E506E9 /* Glass.swift in Sources */ = {isa = PBXBuildFile; fileRef = DFBDAB8DC66DF64DB3AFFC29 /* Glass.swift */; };
+		DFDA290009EDD4895CF91306 /* DemoArchive.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF5E84F8E4CE7300BA0144B3 /* DemoArchive.swift */; };
+		DF623D21465538D26122FA8B /* DebugAutomation.swift in Sources */ = {isa = PBXBuildFile; fileRef = DF6482990BF4A69C2A574907 /* DebugAutomation.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -605,6 +611,12 @@
 		F2E5FA9061DA4866BCFAFE90 /* km */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = km; path = km.lproj/AppearanceSettings.strings; sourceTree = "<group>"; };
 		FFFC00000000000000000002 /* String+UnsafeForTitleLayout.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = "String+UnsafeForTitleLayout.swift"; sourceTree = "<group>"; };
 		FFFC00000000000000000004 /* UnsafeForTitleLayoutTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UnsafeForTitleLayoutTests.swift; sourceTree = "<group>"; };
+		DF605C934416C6E0F18E91AC /* MenuBarEcho.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MenuBarEcho.swift; sourceTree = "<group>"; };
+		DFBE88D0312F844572EDD68C /* GraphCanvasView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphCanvasView.swift; sourceTree = "<group>"; };
+		DF779057C02316AA7566AD14 /* GraphTimeline.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphTimeline.swift; sourceTree = "<group>"; };
+		DFBDAB8DC66DF64DB3AFFC29 /* Glass.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Glass.swift; sourceTree = "<group>"; };
+		DF5E84F8E4CE7300BA0144B3 /* DemoArchive.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DemoArchive.swift; sourceTree = "<group>"; };
+		DF6482990BF4A69C2A574907 /* DebugAutomation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DebugAutomation.swift; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -727,6 +739,8 @@
 		DA19690C2C3EEF9300258481 /* Views */ = {
 			isa = PBXGroup;
 			children = (
+				DFBDAB8DC66DF64DB3AFFC29 /* Glass.swift */,
+				DF605C934416C6E0F18E91AC /* MenuBarEcho.swift */,
 				2F1091D62F2B6E8100F5C454 /* AsyncView.swift */,
 				2FF2E94F2E7808420093D72C /* AppImageView.swift */,
 				DAA072DE2C41C63C006DDFD2 /* ConfirmationView.swift */,
@@ -915,6 +929,8 @@
 		DE2A00000000000000000007 /* Graph */ = {
 			isa = PBXGroup;
 			children = (
+				DF779057C02316AA7566AD14 /* GraphTimeline.swift */,
+				DFBE88D0312F844572EDD68C /* GraphCanvasView.swift */,
 				DE2A00000000000000000001 /* GraphModel.swift */,
 				DE2A00000000000000000003 /* GraphView.swift */,
 				DE2A00000000000000000005 /* GraphWindowController.swift */,
@@ -925,6 +941,8 @@
 		DE2A0000000000000000000A /* Maintenance */ = {
 			isa = PBXGroup;
 			children = (
+				DF6482990BF4A69C2A574907 /* DebugAutomation.swift */,
+				DF5E84F8E4CE7300BA0144B3 /* DemoArchive.swift */,
 				DE2A00000000000000000008 /* MaintenanceCoordinator.swift */,
 			);
 			path = Maintenance;
@@ -1165,6 +1183,12 @@
 			isa = PBXSourcesBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				DF623D21465538D26122FA8B /* DebugAutomation.swift in Sources */,
+				DFDA290009EDD4895CF91306 /* DemoArchive.swift in Sources */,
+				DF75FC731EFB350BC9E506E9 /* Glass.swift in Sources */,
+				DF174E6A5D60051DB6CBBF58 /* GraphTimeline.swift in Sources */,
+				DF1E79573679EE4878904F50 /* GraphCanvasView.swift in Sources */,
+				DF0B1A5DC246201C963660F7 /* MenuBarEcho.swift in Sources */,
 				DA19691C2C3F3EAC00258481 /* Collection+Surrounding.swift in Sources */,
 				DA1969142C3F11D600258481 /* PreviewItemView.swift in Sources */,
 				2FF2E9502E7808470093D72C /* AppImageView.swift in Sources */,
