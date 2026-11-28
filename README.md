@@ -9,7 +9,8 @@ search. Everything déjà-vu adds is *additive*: a second storage tier, an embed
 pipeline, and a second window. It installs alongside Maccy with its own bundle ID and
 its own container, so you can run both.
 
-Requires macOS Sonoma 14 or higher.
+Requires macOS Sonoma 14 or higher; Liquid Glass on macOS 26 and later. Open it with
+⌃⌘V — deliberately not Maccy's ⇧⌘C, so the two can run side by side.
 
 ## What it adds
 
@@ -18,9 +19,12 @@ Requires macOS Sonoma 14 or higher.
   that grows unbounded, normalised and tiered on the way in.
 - **Encryption at rest.** SQLCipher, with the key in the Keychain bound to the app's code
   signature. See [Threat model](#threat-model) for what that does and does not buy you.
-- **A graph view.** A second window where every clip is a node and position comes from an
-  embedding of its content. A screenshot of an error sits next to the text of that error.
-  Search *highlights* rather than filters, so the spatial context survives the query.
+- **A map of everything you have copied.** A second window (⌘G from the popup) where every
+  clip is a soft point of light, placed by what it says — embedded on-device with Apple's
+  sentence model, images by Vision feature prints — so a screenshot of an error sits next
+  to the text of that error. Switch to **Time** and the same clips spiral outward from
+  today by session. Search *highlights* rather than filters, so the spatial context
+  survives the query, and a timeline of your copying doubles as a date-range control.
 - **Secure delete that means something.** Every clip's content is encrypted under its own
   key. Deleting a clip destroys that key, which makes the ciphertext unrecoverable
   wherever it still exists — freed pages, the WAL, the blob store, old backups.

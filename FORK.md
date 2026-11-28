@@ -32,6 +32,9 @@ Forked at upstream `39e0ba5` (Maccy 2.7.1).
 | Path | Contents |
 |---|---|
 | `DejaVuCore/` | Local Swift package: the archive store, embedding pipeline, graph layout, import/export. Unit-testable from the command line without Xcode. |
+| `Maccy/Graph/` | The map window: model, canvas, timeline, window controller. |
+| `Maccy/Maintenance/` | Background embedding/layout/tiering, plus DEBUG-only demo data and automation. |
+| `scripts/` | `render-icon.swift` (regenerates every icon size), `pbx-add.py` (registers a new source with the project), `dv-debug.swift` / `dv-shot.swift` (drive and screenshot a testing instance). |
 
 ## Modified upstream files
 
@@ -68,6 +71,11 @@ Forked at upstream `39e0ba5` (Maccy 2.7.1).
 | `Maccy/Storage.swift` | Support-directory path `Maccy/` → `DejaVu/`. Replaced entirely in phase 1. | |
 | `Maccy/Views/ListHeaderView.swift` | Title literal → `Text(verbatim: "déjà-vu")`. | Not a localisation key upstream either. |
 | `Maccy/Intents/{Clear,Delete,Get,Select}.swift` | `IntentDescription` product name. | User-visible in Shortcuts. |
+| `Maccy/Extensions/KeyboardShortcuts.Name+Shortcuts.swift` | Default popup hotkey ⇧⌘C → ⌃⌘V. | Two apps registering the same global hotkey means only one ever opens; déjà-vu is meant to run beside Maccy. Every locale's `GeneralSettings.strings` tooltip follows. |
+| `Maccy/MenuIcon.swift` | `.maccy` now returns the drawn `MenuBarEcho` icon. | The raw value is kept so existing preferences still resolve. |
+| `Maccy/Settings/AppearanceSettingsPane.swift` | `contentWidth` 650 → 450. | At 650 the pane overflowed the settings window and its labels were clipped on the left. Worth offering upstream. |
+| `Maccy/Views/ListHeaderView.swift` | Title drawn in the app's gradient. | The one splash of brand colour in the popup. |
+| `Maccy/Clipboard.swift` (DEBUG only) | Private pasteboard under XCTest, or with `enable-testing -DejaVuPasteboard <name>`; synthetic paste disabled when it is in use. | Tests and hand-testing no longer overwrite the real clipboard or feed other clipboard managers. Compiles out of release builds. |
 | `MaccyTests/*.swift` | `@testable import Maccy` → `DejaVu`; `Storage.shared.context` calls removed; storage assertions rewritten against the archive; `testMaxSize` now asserts demotion rather than deletion. | Follows the module rename and the storage swap. |
 
 Comments citing upstream issue URLs (`github.com/p0deje/Maccy/issues/...`) are left
@@ -123,12 +131,18 @@ fork; measured on this machine the frontmost bundle id during a test run is
 
 ## Building and signing locally
 
+Sign with your Apple Development certificate. A stable identity means the Keychain and
+the Accessibility permission recognise every rebuild as the same app, so neither asks
+again:
+
 ```sh
 xcodebuild -project Maccy.xcodeproj -scheme DejaVu -configuration Debug \
   -destination 'platform=macOS' build \
-  CODE_SIGN_IDENTITY="-" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM="" \
-  CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=YES
+  CODE_SIGN_IDENTITY="Apple Development" CODE_SIGN_STYLE=Manual DEVELOPMENT_TEAM=48Y89F7LDM
 ```
+
+Ad-hoc signing (`CODE_SIGN_IDENTITY="-"`) also works, but its signature changes on every
+build, so the legacy Keychain prompts after each rebuild.
 
 `CODE_SIGNING_ALLOWED=NO` builds and runs, and is quietly wrong: the binary ends up
 `linker-signed` with no entitlements, so the App Sandbox does not apply and the archive is
@@ -136,6 +150,18 @@ written to `~/Library/Application Support/DejaVu` rather than into the container
 `codesign -d --entitlements - <path>.app` — `com.apple.security.app-sandbox` must be listed.
 Running the executable directly from a shell has the same effect for a different reason, so
 launch the `.app` when verifying anything about paths or sandboxing.
+
+## Exercising the app by hand without touching your real data
+
+```sh
+open -n DejaVu.app --args enable-testing -DejaVuSeedDemo YES -DejaVuPasteboard com.mano.dejavu.testing
+swift scripts/dv-debug.swift openGraph        # or search:<text>, mode:time, select:match, openSettings:archive …
+swift scripts/dv-shot.swift /tmp/dejavu       # PNGs of déjà-vu's own windows only
+```
+
+`enable-testing` uses a throwaway archive with an in-memory key and separate preferences;
+`-DejaVuPasteboard` keeps it off the real clipboard; `-DejaVuSeedCount 6000` makes a large
+archive for performance work (draw times land in the container's `tmp/dejavu-frames.log`).
 
 ## Adding new files
 
@@ -161,25 +187,36 @@ nothing and fails silently, which for a test file looks like the tests simply no
   question, and a view cannot drift out of sync with its sources. Materialise it if
   profiling ever demands it.
 
+## Embeddings: what runs, and why
+
+- **Text: Apple's `NLEmbedding.sentenceEmbedding(for: .english)`** (512-d, on-device,
+  ships with macOS). Chosen by measurement on clipboard-shaped pairs: mean
+  related-vs-unrelated cosine margin 0.44, against 0.20 for mean-pooled
+  `NLContextualEmbedding` (whose vectors all sit in a narrow cone) and ~0 for the hashing
+  placeholder on text sharing no words. Mixing the hashing vector in as a lexical component
+  lowered the margin at every weight tried. macOS 27's FoundationModels has language models
+  but no embedding API, so this is the newest on-device option. `HashingEmbedder` remains
+  as the fallback and for deterministic tests.
+- **Images: Vision `VNGenerateImageFeaturePrintRequest`** (768-d), a second, separately
+  weighted edge source. Floor 0.72: related photos score 0.8–0.97, while any two
+  screenshots of text score ~0.6 whatever they say — their meaning reaches the map through
+  OCR instead.
+- **Clips with no vector** (UUIDs, hashes, unrepresentable text) are tied to the clips
+  copied around them, so every clip is on the map.
+- A model change re-queues stale vectors and rebuilds the map from scratch on next launch.
+- **Known weakness:** the sentence model clusters whole clips well but ranks *short
+  queries* noisily — a few generic sentences score high against almost anything (hubness;
+  mean-centering helped only marginally). The map's search therefore leads with exact
+  words and adds only strongly similar clips. A stronger model (Qwen3-Embedding-0.6B,
+  Apache 2.0, via Core ML) would fix this; it is a drop-in `TextEmbedder`.
+
 ## Not yet done
 
-- **The text embedding model is a placeholder.** `HashingEmbedder` is real, deterministic and
-  fully tested, and it exercises every stage of the pipeline — but it captures lexical
-  overlap, not meaning. "cat" and "feline" are as far apart as "cat" and "hydraulics".
-  Replacing it means conforming to `TextEmbedder` and bumping `modelVersion`; nothing else
-  changes, and `invalidateEmbeddings(notMatching:)` will re-queue the archive automatically.
-  The plan's own blocker stands and is not a coding problem: EmbeddingGemma-300M ships under
-  Google's terms rather than Apache or MIT, so those terms need reading before weights are
-  bundled. Qwen3-Embedding-0.6B (Apache 2.0) is the fallback.
-- **No visual image encoder.** `VectorKind.visual` exists throughout the schema and the graph
-  merges vector kinds as separate weighted edge sources, but nothing produces visual vectors
-  yet. Images currently reach the map through their OCR text alone, which covers screenshots
-  well and mockups, photos and diagrams not at all.
-- **No Matryoshka vector tiering by age.** It depends on a Matryoshka-trained model.
-- **`SessionGraph` is not exposed in the UI.** The temporal-session edges the plan wanted for
-  validating the metaphor before embeddings exist are implemented and tested in the core,
-  but the graph window does not yet offer them as a display mode.
-- **New strings are English only.** `ArchiveSettings.strings` and the graph strings exist in
-  `en.lproj` alone; macOS falls back to English for every other locale.
-- **App icon and status-bar image are still upstream's artwork.** They must be replaced
-  before any public release.
+- **No Matryoshka vector tiering by age.** It needs a Matryoshka-trained model; Apple's
+  sentence model is not one, so truncating its vectors would just degrade them. Revisit
+  with a model swap.
+- **New strings are translated into the major locales only** (see the commit that added
+  them); every other locale falls back to English.
+- **The first launch of a build with a new signing identity asks for Keychain access once.**
+  Sign with the same Apple Development identity every time (see "Building and signing
+  locally") and it never asks again.
